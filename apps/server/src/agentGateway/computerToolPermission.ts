@@ -174,6 +174,11 @@ export function computerToolNameFromProviderPermission(input: {
  * auto-approve path the reserved `synara` server gets.
  */
 const SYNARA_GATEWAY_OWNED_TOOL_NAMES = [
+  // Find-and-call fallback (toolFallback.ts). Lean fork: Claude and Codex reach most tools
+  // through these, and synara_call_tool runs the target through the ordinary tools/call
+  // path, so the target's own capability, availability and approval rules still apply.
+  "synara_find_tools",
+  "synara_call_tool",
   // Thread read tools (threadReadTools.ts)
   "synara_context",
   "synara_capabilities",

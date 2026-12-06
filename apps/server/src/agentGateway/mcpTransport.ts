@@ -31,7 +31,9 @@ import { errorText } from "./toolInput.ts";
 import {
   advertisesToolFallback,
   CALL_TOOL_TOOL_NAME,
+  defersGatewayCatalog,
   FIND_TOOLS_TOOL_NAME,
+  isCoreGatewayTool,
   isToolFallbackName,
   matchToolsForQuery,
   TOOL_FALLBACK_DEFINITIONS,
@@ -157,6 +159,16 @@ export function makeAgentGatewayMcpTransport(input: {
       .filter((tool) => tool.discoveryOnly !== true)
       .filter((tool) => tool.unavailable?.() == null)
       .map(servedDefinition);
+  // Lean fork: deferred-catalog providers are only shown the core tools; the
+  // rest stay callable by name and are found through synara_find_tools.
+  const advertisedDefinitions = (
+    context: Omit<ToolContext, "jsonRpcRequestId">,
+  ): Array<ToolEntry["definition"]> => {
+    const definitions = listableDefinitions(context);
+    return defersGatewayCatalog(context.callerProvider)
+      ? definitions.filter((definition) => isCoreGatewayTool(definition.name))
+      : definitions;
+  };
   const findTools = (
     args: Record<string, unknown>,
     context: Omit<ToolContext, "jsonRpcRequestId">,
@@ -207,7 +219,7 @@ export function makeAgentGatewayMcpTransport(input: {
             // Discovery-only tools stay callable by exact name — toolsByName
             // is built from the unfiltered catalog — but do not advertise.
             tools: [
-              ...listableDefinitions(context),
+              ...advertisedDefinitions(context),
               // Clients that drop large tools get the find-and-call fallback.
               ...(advertisesToolFallback(context.callerProvider) ? TOOL_FALLBACK_DEFINITIONS : []),
             ],

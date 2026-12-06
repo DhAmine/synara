@@ -36,6 +36,10 @@
       "types": "./src/diagnosticIssue.ts",
       "import": "./src/diagnosticIssue.ts"
     },
+    "./leanFeatures": {
+      "types": "./src/leanFeatures.ts",
+      "import": "./src/leanFeatures.ts"
+    },
     "./betaFeatures": {
       "types": "./src/betaFeatures.ts",
       "import": "./src/betaFeatures.ts"

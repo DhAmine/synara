@@ -1,11 +1,16 @@
 import type { ProviderKind } from "@synara/contracts";
-import { INLINE_VISUALS_BETA_FEATURE } from "@synara/shared/betaFeatures";
+import { GROUPS_BETA_FEATURE, INLINE_VISUALS_BETA_FEATURE } from "@synara/shared/betaFeatures";
 
 import { isServerBetaFeatureEnabled } from "../betaFeatureGate.ts";
 
 import { computerToolInstructions } from "./computerGuidance.ts";
 
 import { AUTOMATION_AUTHORING_GUIDANCE } from "./automationAuthoringGuidance.ts";
+import {
+  CALL_TOOL_TOOL_NAME,
+  FIND_TOOLS_TOOL_NAME,
+  gatewayToolDiscoveryFor,
+} from "./toolFallback.ts";
 
 /** Canonical, versioned host policy delivered to every supported provider. */
 export const SYNARA_HARNESS_POLICY_VERSION = "2026-12-07.1";
@@ -17,10 +22,32 @@ export interface SynaraHarnessCapabilities {
   readonly enableComputerControl?: boolean | undefined;
   /** The `synara_show_visual` tool is offered by this session. */
   readonly inlineVisuals?: boolean | undefined;
+  /**
+   * Lean fork: most gateway tools are deferred. "tool_search" (Pi SDK) or
+   * "find-call" (synara_find_tools + synara_call_tool) says how to reach them.
+   */
+  readonly toolDiscovery?: "tool_search" | "find-call" | undefined;
 }
 
 /** Whether this server offers inline visuals; the gateway catalog uses the same gate. */
 const INLINE_VISUALS_ENABLED = isServerBetaFeatureEnabled(INLINE_VISUALS_BETA_FEATURE);
+
+/** Hubs policy lines only when the Hubs feature (and its tools) exist on this build. */
+const HUBS_ENABLED = isServerBetaFeatureEnabled(GROUPS_BETA_FEATURE);
+
+function toolDiscoveryLine(discovery: SynaraHarnessCapabilities["toolDiscovery"]): string[] {
+  if (discovery === "tool_search") {
+    return [
+      'Most synara_*, browser_* and device_* tools are not loaded up front. Before saying a Synara capability is missing, call tool_search with a few keywords (e.g. "create threads", "browser screenshot", "automation"); matches are callable on your next step.',
+    ];
+  }
+  if (discovery === "find-call") {
+    return [
+      `Only core synara_* tools are listed up front. For any other Synara tool named here (browser_*, device_*, automations, thread creation and reads, kanban), call ${FIND_TOOLS_TOOL_NAME} with keywords or the exact name, then run it with ${CALL_TOOL_TOOL_NAME} {name, arguments}.`,
+    ];
+  }
+  return [];
+}
 
 /**
  * Render one truthful policy. Providers without a safely thread-scoped MCP
@@ -31,6 +58,7 @@ export function renderSynaraHarnessPolicy(capabilities: SynaraHarnessCapabilitie
   const controlPolicy = capabilities.gatewayControlAvailable
     ? [
         "Use the synara_* tools for threads, projects, and automations.",
+        ...toolDiscoveryLine(capabilities.toolDiscovery),
         "Give a completion report: outcome, checks, limitations. Inspect browser_screenshot({kind:'proof'}); embed artifactPath as ![Result description](/absolute/path.png) (also for generated images). No secrets or invented proof; skip open-only proof.",
         "Verify with the checks that cover your change; run a whole suite only when the user or the repository's instructions ask for it.",
         "When explicitly asked for E2E/end-to-end tests, call synara_e2e_review. Do not load it for unrelated work.",
@@ -41,8 +69,12 @@ export function renderSynaraHarnessPolicy(capabilities: SynaraHarnessCapabilitie
         "For thread discovery/diagnosis, use synara_list_threads, synara_read_thread*, and synara_diagnose_thread. Use host storage only when these tools lack the required evidence.",
         "Link each PR you create or push to for this thread's work with synara_set_thread_pull_request (full URL, each stack PR); links add up. Never link PRs you only read, review, or mention.",
         "Provider-native subagent or Task tools do not create Synara threads and must not substitute when the user asks to create Synara threads.",
-        "Hub roles come from the server: the coordinator routes assigned hub work and owns hub automations; workers do their assigned work and cannot create threads or message other threads. Other conversations retain ordinary thread tools.",
-        "Use synara_create_threads for each exact batch (new requestId per phase; respect maxThreadsPerActiveTurn; pick exact targets via synara_capabilities). Correct validation errors with the same requestId. After a timeout, retry the exact request; after operationId, retry the same requestId/plan (no replacement threads without user approval; hub retries are server-owned). After creating threads, end the turn only if completion.next says this thread resumes; else wait with synara_wait_for_threads until allTerminal. Await native subagents.",
+        ...(HUBS_ENABLED
+          ? [
+              "Hub roles come from the server: the coordinator routes assigned hub work and owns hub automations; workers do their assigned work and cannot create threads or message other threads. Other conversations retain ordinary thread tools.",
+            ]
+          : []),
+        `Use synara_create_threads for each exact batch (new requestId per phase; respect maxThreadsPerActiveTurn; pick exact targets via synara_capabilities). Correct validation errors with the same requestId. After a timeout, retry the exact request; after operationId, retry the same requestId/plan (no replacement threads without user approval${HUBS_ENABLED ? "; hub retries are server-owned" : ""}). After creating threads, end the turn only if completion.next says this thread resumes; else wait with synara_wait_for_threads until allTerminal. Await native subagents.`,
         "Use fastInterval: true only when the user explicitly accepts a bounded sub-minute run.",
         // Claude discovers these same instructions on create/update tool schemas.
         ...(capabilities.automationAuthoring === "tool-descriptions"
@@ -76,6 +108,7 @@ export function renderSynaraHarnessPolicy(capabilities: SynaraHarnessCapabilitie
 export const SYNARA_GATEWAY_HARNESS_POLICY = renderSynaraHarnessPolicy({
   gatewayControlAvailable: true,
   inlineVisuals: INLINE_VISUALS_ENABLED,
+  toolDiscovery: gatewayToolDiscoveryFor("codex"),
 });
 
 export interface SynaraHarnessPolicyDeliveryState {
@@ -135,6 +168,7 @@ export function takeSynaraHarnessPolicyForProviderSession(
     gatewayControlAvailable: providerHasSynaraGatewayControl(input),
     enableComputerControl: state.enableComputerControl === true,
     inlineVisuals: INLINE_VISUALS_ENABLED,
+    toolDiscovery: gatewayToolDiscoveryFor(input.provider),
   });
 }
 

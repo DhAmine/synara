@@ -1,4 +1,5 @@
 import { rm } from "node:fs/promises";
+import { gatewayToolDiscoveryFor } from "./agentGateway/toolFallback.ts";
 import { providerProcessPriorityEnabled } from "./providerProcessPriority";
 import type { ChildProcess, ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -711,7 +712,11 @@ In Default mode, strongly prefer making reasonable assumptions and executing the
 const CODEX_BASE_GATEWAY_INSTRUCTIONS = `${renderCodexBrowserToolRouting(false)}\n\n${SYNARA_GATEWAY_HARNESS_POLICY}`;
 const CODEX_COMPUTER_GATEWAY_INSTRUCTIONS = [
   renderCodexBrowserToolRouting(true),
-  renderSynaraHarnessPolicy({ gatewayControlAvailable: true, enableComputerControl: true }),
+  renderSynaraHarnessPolicy({
+    gatewayControlAvailable: true,
+    enableComputerControl: true,
+    toolDiscovery: gatewayToolDiscoveryFor("codex"),
+  }),
   [
     "Start with the exact desktop action when its inputs are known. A plain macOS launch is computer_launch_app({app}); omit delivery_mode and use the returned window receipt. For exact app-wide menus, call computer_run with one invoke_menu step and bundle_id. The step manages its own foreground delivery and the run returns the app's state.",
     "When the macOS app and field are named, type in the first tool call. In Code Mode use tools.synara__computer_type_text({bundle_id,label,text}) with default background delivery. If you've already found the writable ref, use it immediately, even in a partial AX snapshot. A confirmed text receipt verifies the edit. Use computer_get_state only for missing or ambiguous targets; the MCP route is tools.mcp__synara__computer_get_state.",

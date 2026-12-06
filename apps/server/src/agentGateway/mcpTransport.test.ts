@@ -26,6 +26,7 @@ import { makeAgentGatewaySessionRegistry } from "./Layers/AgentGatewaySessionReg
 import type { AgentGatewayCredentialsShape } from "./Services/AgentGatewayCredentials.ts";
 import { makeAgentGatewayInFlightRequestRegistry } from "./inFlightRequestRegistry.ts";
 import { makeAgentGatewayMcpTransport } from "./mcpTransport.ts";
+import { LEAN_FEATURES } from "@synara/shared/leanFeatures";
 import {
   CALL_TOOL_TOOL_NAME,
   FIND_TOOLS_TOOL_NAME,
@@ -1206,5 +1207,70 @@ describe("makeAgentGatewayMcpTransport find-and-call fallback", () => {
         "caller_turn_inactive",
       );
     }),
+  );
+
+  // Lean fork (leanFeatures.ts): Claude and Codex see only core tools plus the
+  // find-and-call pair; everything else is found and dispatched on demand.
+  const leanCatalog: ReadonlyArray<ToolEntry> = [
+    ...catalog,
+    {
+      definition: {
+        name: "synara_context",
+        description: "Context.",
+        inputSchema: { type: "object" },
+      },
+      requiredCapability: "thread:read",
+      handler: () => Effect.succeed({ content: [{ type: "text" as const, text: "ctx" }] }),
+    },
+  ];
+  it.effect.skipIf(!LEAN_FEATURES.deferGatewayTools)(
+    "lean: lists only core tools plus find-and-call to Codex and Claude, and still dispatches the rest",
+    () =>
+      Effect.gen(function* () {
+        for (const provider of ["codex", "claudeAgent"] as const) {
+          handled.length = 0;
+          const transport = makeTransport({
+            threads: [makeThread(`thread-${provider}`, provider)],
+            tools: leanCatalog,
+            provider,
+          });
+          const names = listedTools((yield* post(transport, "token-1", listBody)).body).map(
+            (tool) => tool.name,
+          );
+          assert.deepEqual(names, ["synara_context", FIND_TOOLS_TOOL_NAME, CALL_TOOL_TOOL_NAME]);
+          const found = yield* post(
+            transport,
+            "token-1",
+            toolCallBody(FIND_TOOLS_TOOL_NAME, { query: "create batch threads" }),
+          );
+          assert.deepEqual(
+            (JSON.parse(textOf(found).content[0]!.text).tools as Array<{ name: string }>).map(
+              (tool) => tool.name,
+            ),
+            ["synara_create_threads"],
+          );
+          const created = yield* post(
+            transport,
+            "token-1",
+            toolCallBody(CALL_TOOL_TOOL_NAME, {
+              name: "synara_create_threads",
+              arguments: { threads: [{ title: "lean" }] },
+            }),
+          );
+          assert.equal(textOf(created).content[0]!.text, "created");
+          assert.deepEqual(handled, [{ threads: [{ title: "lean" }] }]);
+        }
+        // Pi keeps the whole list: its SDK defers the tools itself (PiAdapter.ts).
+        const pi = makeTransport({
+          threads: [makeThread("thread-pi", "pi")],
+          tools: leanCatalog,
+          provider: "pi",
+        });
+        const piNames = listedTools((yield* post(pi, "token-1", listBody)).body).map(
+          (tool) => tool.name,
+        );
+        assert.include(piNames, "synara_create_threads");
+        assert.notInclude(piNames, FIND_TOOLS_TOOL_NAME);
+      }),
   );
 });

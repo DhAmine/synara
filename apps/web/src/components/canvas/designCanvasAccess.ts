@@ -4,6 +4,7 @@
 // Exports: DesignCanvasAccessState, designCanvasAccessFromConfig, useDesignCanvasAccess
 
 import type { ServerConfig } from "@synara/contracts";
+import { LEAN_FEATURES } from "@synara/shared/leanFeatures";
 import { useQuery } from "@tanstack/react-query";
 import { serverConfigQueryOptions } from "~/lib/serverReactQuery";
 
@@ -35,5 +36,8 @@ export function useDesignCanvasAccess(): DesignCanvasAccessState {
     ...serverConfigQueryOptions(),
     select: (config) => designCanvasAccessFromConfig(config),
   });
+  // Lean fork: with Synara Design switched off nothing canvas-related shows, not even
+  // the Pro upsell ("pending" hides every entry point; the routes redirect home).
+  if (!LEAN_FEATURES.design) return "pending";
   return data ?? "pending";
 }

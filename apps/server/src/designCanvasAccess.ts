@@ -16,6 +16,7 @@ import {
   WsRpcError,
 } from "@synara/contracts";
 import { desktopFlavorFromBundleId } from "@synara/shared/betaFeatures";
+import { LEAN_FEATURES } from "@synara/shared/leanFeatures";
 import { SYNARA_DESKTOP_BUNDLE_ID_ENV } from "@synara/shared/desktopIdentity";
 
 import { currentProEntitlement, onProEntitlementChange } from "./proEntitlementRegistry";
@@ -30,6 +31,8 @@ export function designCanvasOptIn(env: NodeJS.ProcessEnv = process.env): boolean
 }
 
 export function isDesignCanvasEnabled(): boolean {
+  // Lean fork: Synara Design switched off at build time beats Pro and the opt-in.
+  if (!LEAN_FEATURES.design) return false;
   return designCanvasOptIn() || currentProEntitlement().pro;
 }
 

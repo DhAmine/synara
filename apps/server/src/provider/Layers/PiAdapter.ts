@@ -59,6 +59,8 @@ import {
   type AgentGatewayMcpConnection,
 } from "../../agentGateway/Services/AgentGatewayCredentials.ts";
 import { SYNARA_COMPUTER_TOOL_NAMES } from "../../agentGateway/computerToolPermission.ts";
+import { isCoreGatewayTool } from "../../agentGateway/toolFallback.ts";
+import { LEAN_FEATURES } from "@synara/shared/leanFeatures";
 import {
   acquireAgentGatewaySessionLease,
   cancelAgentGatewayTurn,
@@ -627,6 +629,12 @@ export async function buildPiAgentGatewayCustomTools(input: {
   readonly defineTool: (tool: ToolDefinition) => ToolDefinition;
   readonly enableComputerControl?: boolean;
   readonly fetch?: AgentGatewayMcpFetch;
+  /**
+   * Lean fork: register every non-core tool with Pi's "deferred" exposure so it
+   * is only declared to the model after Pi's tool_search loads it. Computer
+   * tools stay direct: they exist only in sessions the user opted in.
+   */
+  readonly deferNonCore?: boolean;
 }): Promise<ReadonlyArray<ToolDefinition>> {
   const tools = await listAgentGatewayMcpTools({
     connection: input.connection,
@@ -654,9 +662,11 @@ export async function buildPiAgentGatewayCustomTools(input: {
   }
   return [...piInstalledGatewayToolNames(catalog.keys())].map((name) => {
     const tool = catalog.get(name);
+    const deferred = input.deferNonCore === true && !isCoreGatewayTool(name);
     return input.defineTool({
       name,
       label: name,
+      ...(deferred ? { exposure: "deferred" as const } : {}),
       description:
         tool?.description ??
         (name.startsWith("computer_browser_")
@@ -678,6 +688,30 @@ export async function buildPiAgentGatewayCustomTools(input: {
         ),
     });
   });
+}
+
+/** Lean fork: whether this Pi SDK can load deferred tools (tool_search extension exported). */
+export function piCanDeferGatewayTools(
+  sdk: Pick<PiCodingAgentModule, "createToolSearchExtension">,
+) {
+  return LEAN_FEATURES.deferGatewayTools && typeof sdk.createToolSearchExtension === "function";
+}
+
+/**
+ * tool_search registers inactive (defaultActive: false); declare it so the model can
+ * load the deferred Synara tools. Best effort: without it the tools stay callable by
+ * Pi itself but invisible to the model, so a failure is logged by the caller's warning.
+ */
+export function activatePiToolSearch(session: {
+  getActiveToolNames(): string[];
+  getAllTools(): ReadonlyArray<{ readonly name: string }>;
+  setActiveToolsByName(toolNames: string[]): void;
+}): boolean {
+  const active = session.getActiveToolNames();
+  if (active.includes("tool_search")) return true;
+  if (!session.getAllTools().some((tool) => tool.name === "tool_search")) return false;
+  session.setActiveToolsByName([...active, "tool_search"]);
+  return true;
 }
 
 function toMessage(cause: unknown, fallback: string): string {
@@ -2402,6 +2436,8 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
               connection,
               defineTool: context.gatewayDefineTool,
               enableComputerControl: context.enableComputerControl === true,
+              // Keep the exposure the session started with.
+              deferNonCore: context.gatewayTools.some((tool) => tool.exposure === "deferred"),
               ...fetchOptions,
             });
           } catch (cause) {
@@ -3273,11 +3309,33 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
         sessionManager,
         sessionStartEvent,
       }) => {
+        // Lean fork: deferred gateway tools need Pi's tool_search, which the SDK
+        // (unlike the pi CLI) does not load on its own; add it as an inline extension.
+        const gatewayToolsDeferred =
+          input.gatewayTools?.some((tool) => tool.exposure === "deferred") === true;
         const services = await input.sdk.createAgentSessionServices({
           cwd,
           agentDir,
           modelRuntime,
-          ...(input.noExtensions ? { resourceLoaderOptions: { noExtensions: true } } : {}),
+          ...(input.noExtensions || gatewayToolsDeferred
+            ? {
+                resourceLoaderOptions: {
+                  ...(input.noExtensions ? { noExtensions: true } : {}),
+                  ...(gatewayToolsDeferred
+                    ? {
+                        extensionFactories: [
+                          {
+                            name: "synara-tool-search",
+                            factory: input.sdk.createToolSearchExtension(),
+                            hidden: true,
+                            replaceable: true,
+                          },
+                        ],
+                      }
+                    : {}),
+                },
+              }
+            : {}),
         });
         const registry = modelRegistryFacade(services.modelRuntime, input.sdk);
         const requested = parseModelReference(input.modelId);
@@ -3299,24 +3357,26 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
         const shellPath = services.settingsManager.getShellPath();
         const commandPrefix = services.settingsManager.getShellCommandPrefix();
         input.processSupervisor.setShellPath(shellPath);
+        const created = await input.sdk.createAgentSessionFromServices({
+          services,
+          sessionManager,
+          ...(sessionStartEvent ? { sessionStartEvent } : {}),
+          ...(model ? { model } : {}),
+          thinkingLevel: input.thinkingLevel ?? DEFAULT_PI_THINKING_LEVEL,
+          customTools: [
+            input.sdk.defineTool(
+              input.sdk.createBashToolDefinition(cwd, {
+                operations: input.processSupervisor.operations,
+                ...(commandPrefix === undefined ? {} : { commandPrefix }),
+                ...(shellPath === undefined ? {} : { shellPath }),
+              }),
+            ),
+            ...(input.gatewayTools ?? []),
+          ],
+        });
+        if (gatewayToolsDeferred) activatePiToolSearch(created.session);
         return {
-          ...(await input.sdk.createAgentSessionFromServices({
-            services,
-            sessionManager,
-            ...(sessionStartEvent ? { sessionStartEvent } : {}),
-            ...(model ? { model } : {}),
-            thinkingLevel: input.thinkingLevel ?? DEFAULT_PI_THINKING_LEVEL,
-            customTools: [
-              input.sdk.defineTool(
-                input.sdk.createBashToolDefinition(cwd, {
-                  operations: input.processSupervisor.operations,
-                  ...(commandPrefix === undefined ? {} : { commandPrefix }),
-                  ...(shellPath === undefined ? {} : { shellPath }),
-                }),
-              ),
-              ...(input.gatewayTools ?? []),
-            ],
-          })),
+          ...created,
           services,
           diagnostics: services.diagnostics,
         };
@@ -3433,6 +3493,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
                     connection: agentGatewayConnection,
                     defineTool: (tool) => piSdk.defineTool(tool),
                     enableComputerControl: input.enableComputerControl === true,
+                    deferNonCore: piCanDeferGatewayTools(piSdk),
                     ...(options?.agentGatewayFetch === undefined
                       ? {}
                       : { fetch: options.agentGatewayFetch }),

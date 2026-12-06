@@ -1,9 +1,14 @@
 import { ThreadId } from "@synara/contracts";
-import { createFileRoute } from "@tanstack/react-router";
+import { LEAN_FEATURES } from "@synara/shared/leanFeatures";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { CanvasRouteGate } from "~/components/canvas/CanvasProLocked";
 import CanvasWorkView from "~/components/canvas/CanvasWorkView";
 
 export const Route = createFileRoute("/_chat/canvas/$workId")({
+  // Lean fork: Synara Design switched off at build time; deep links go home.
+  beforeLoad: () => {
+    if (!LEAN_FEATURES.design) throw redirect({ to: "/", replace: true });
+  },
   validateSearch: (search: Record<string, unknown>) => ({
     page: typeof search.page === "string" ? search.page : undefined,
     chat: typeof search.chat === "string" ? search.chat : undefined,

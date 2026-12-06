@@ -11,6 +11,7 @@ import {
   SYNARA_REMOTE_BUNDLE_ID,
   type SynaraDesktopFlavor,
 } from "@synara/shared/desktopIdentity";
+import { isLeanDisabledBetaFeature } from "./leanFeatures";
 
 /**
  * Features that ship only in non-Stable builds. Keep a feature out of Stable
@@ -79,6 +80,8 @@ export function isBetaFeatureEnabled(
   feature: BetaOnlyFeature,
   flavor: SynaraDesktopFlavor | "unknown",
 ): boolean {
+  // Lean fork: a feature switched off in leanFeatures.ts is off on every flavor.
+  if (isLeanDisabledBetaFeature(feature)) return false;
   return !BETA_ONLY_FEATURES.includes(feature) || flavor !== "production";
 }
 

@@ -1,4 +1,5 @@
 import { makeCanvasLibraryTools } from "../canvasLibraryTools";
+import { LEAN_FEATURES } from "@synara/shared/leanFeatures";
 import { GatewayToolError } from "../toolRuntime.ts";
 import { makeRemoteAwareTools, receiveRemoteTool } from "../remoteTools";
 import { ServerEnvironment } from "../../environment/Services/ServerEnvironment";
@@ -1907,7 +1908,8 @@ export const makeAgentGateway = Effect.gen(function* () {
 
     const tools: ReadonlyArray<ToolEntry> = [
       // Stable and Beta; each canvas tool withholds itself without Synara Pro (designCanvasToolRefusal).
-      ...canvasTools,
+      // Lean fork: a build with Synara Design switched off carries no canvas tools at all.
+      ...(LEAN_FEATURES.design ? canvasTools : []),
       ...readTools,
       ...diagnosticTools,
       createThreads,

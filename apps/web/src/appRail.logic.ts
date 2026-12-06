@@ -5,6 +5,7 @@
 // Exports: rail item ids/types, rail item order and visibility, railItemForPathname,
 //          reconcileActiveRailItem, buildRailSpacesSections
 
+import { LEAN_FEATURES } from "@synara/shared/leanFeatures";
 import type { ProjectId, SpaceId } from "@synara/contracts";
 
 import {
@@ -80,6 +81,9 @@ export interface RailAvailability {
 /** Whether an item exists on this host at all: the rail and its Customize list agree. */
 export function isRailItemAvailable(id: RailOrderableItemId, availability: RailAvailability) {
   if (id === "studio") return availability.studioAvailable;
+  // Lean fork: a feature switched off in leanFeatures.ts has no rail entry at all.
+  if (id === "canvas" && !LEAN_FEATURES.design) return false;
+  if (id === "tasks" && !LEAN_FEATURES.tasks) return false;
   // Canvas ships in Stable and Beta; without Synara Pro it stays listed, marked "Pro".
   if (id === "inbox") return availability.inboxAvailable;
   return true;

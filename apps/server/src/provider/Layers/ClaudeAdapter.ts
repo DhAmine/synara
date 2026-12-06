@@ -1,4 +1,5 @@
 import { providerProcessPriorityEnabled } from "../../providerProcessPriority";
+import { gatewayToolDiscoveryFor } from "../../agentGateway/toolFallback.ts";
 import { claudeTurnResultUsage, type ClaudeResultUsageBaseline } from "../claudeResultUsage.ts";
 import {
   CLAUDE_EDGE_BLOCK_CONTINUATION_PROMPT,
@@ -1774,6 +1775,7 @@ export const buildEmbeddedClaudeSystemPromptAppend = (
       gatewayControlAvailable,
       enableComputerControl,
       automationAuthoring: "tool-descriptions",
+      toolDiscovery: gatewayToolDiscoveryFor("claudeAgent"),
     }),
   ].join("\n");
 

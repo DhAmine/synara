@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { LEAN_FEATURES } from "@synara/shared/leanFeatures";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -71,7 +72,13 @@ vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => {
     ) =>
       sdk.createAgentSessionServices({
         ...options,
-        resourceLoaderOptions: { extensionFactories: captured.extensions },
+        // Keep the adapter's own inline extensions (the lean fork's tool_search).
+        resourceLoaderOptions: {
+          extensionFactories: [
+            ...(options.resourceLoaderOptions?.extensionFactories ?? []),
+            ...captured.extensions,
+          ],
+        },
       }),
     createAgentSessionFromServices: async (
       input: Parameters<typeof sdk.createAgentSessionFromServices>[0],
@@ -1435,7 +1442,14 @@ it("keeps Computer schemas out of idle model requests and refreshes them on resu
         } else {
           expect(descriptorCharacters).toBe(0);
         }
-        expect(modelTools.some((tool) => tool.name === "synara_list_threads")).toBe(true);
+        // Lean fork: non-core gateway tools are deferred behind the SDK's tool_search,
+        // which must reach the real model request; Computer tools stay direct.
+        expect(modelTools.some((tool) => tool.name === "synara_list_threads")).toBe(
+          !LEAN_FEATURES.deferGatewayTools,
+        );
+        expect(modelTools.some((tool) => tool.name === "tool_search")).toBe(
+          LEAN_FEATURES.deferGatewayTools,
+        );
       }
       expect(captured.sessions).toHaveLength(3);
       expect(events.filter((event) => event.type === "runtime.error")).toHaveLength(0);

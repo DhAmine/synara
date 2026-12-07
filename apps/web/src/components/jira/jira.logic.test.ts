@@ -14,16 +14,22 @@ const ISSUE: JiraIssueDetail = {
   key: "ABC-12",
   summary: "Login fails on Safari",
   statusName: "In Progress",
+  statusId: "3",
   statusCategory: "indeterminate",
   priorityName: "High",
   issueTypeName: "Bug",
   assigneeName: "Sam",
+  assignee: { accountId: "acc-sam", displayName: "Sam", avatarUrl: null },
   projectKey: "ABC",
   updatedAt: "2026-12-01T10:00:00.000Z",
   url: "https://acme.atlassian.net/browse/ABC-12",
   reporterName: "Kim",
   createdAt: "2026-11-30T10:00:00.000Z",
   descriptionText: "Steps:\n- open Safari\n- sign in",
+  descriptionMarkdown: "Steps:\n\n- open Safari\n- sign in",
+  descriptionDisplayMarkdown: "Steps:\n\n- open Safari\n- sign in",
+  descriptionFingerprint: "abc",
+  descriptionHasRichContent: false,
 };
 
 describe("parseJiraPanelSearch", () => {
@@ -90,6 +96,15 @@ describe("jiraSearchInputFrom", () => {
       kind: "category",
       value: "new",
     });
+  });
+
+  it("adds the current-sprint filter only when the chip is on", () => {
+    expect(jiraSearchInputFrom({ project: "ABC" }, { currentSprint: true })).toEqual({
+      assignedToMe: true,
+      projectKey: "ABC",
+      currentSprint: true,
+    });
+    expect(jiraSearchInputFrom({}, { currentSprint: false })).toEqual({ assignedToMe: true });
   });
 
   it("counts filters beyond the default view", () => {

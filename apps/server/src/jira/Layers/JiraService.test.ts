@@ -185,6 +185,141 @@ describe("JiraServiceLive", () => {
   });
 });
 
+describe("JiraServiceLive edits", () => {
+  const TABLE = { type: "table", attrs: { localId: "t1" }, content: [] };
+  const DESCRIPTION = {
+    type: "doc",
+    version: 1,
+    content: [
+      { type: "paragraph", content: [{ type: "text", text: "Intro" }] },
+      TABLE,
+      { type: "paragraph", content: [{ type: "text", text: "Outro" }] },
+    ],
+  };
+
+  /** A Jira double: one issue with DESCRIPTION, recording every request. */
+  function fakeJira() {
+    const calls: Array<{ method: string; url: string; body: unknown }> = [];
+    const fetch: JiraFetch = async (url, init) => {
+      const method = init.method ?? "GET";
+      calls.push({ method, url, body: init.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith("/rest/api/3/myself")) {
+        return new Response(JSON.stringify({ accountId: "me", displayName: "Me" }));
+      }
+      if (method === "PUT") return new Response(null, { status: 204 });
+      if (url.includes("/comment")) {
+        return new Response(
+          JSON.stringify({
+            startAt: 0,
+            total: 1,
+            comments: [{ id: "5", author: { accountId: "me", displayName: "Me" }, body: null }],
+          }),
+        );
+      }
+      return new Response(
+        JSON.stringify({ key: "ABC-1", fields: { summary: "Fix", description: DESCRIPTION } }),
+      );
+    };
+    return { calls, fetch };
+  }
+
+  const configured = Effect.gen(function* () {
+    const jira = yield* JiraService;
+    yield* jira.saveConfig({
+      siteUrl: "https://acme.atlassian.net",
+      email: "dev@example.com",
+      apiToken: TOKEN,
+    });
+    return jira;
+  });
+
+  it("does not send an unchanged description, and refuses a stale one", async () => {
+    const { calls, fetch } = fakeJira();
+    await run(
+      Effect.gen(function* () {
+        const jira = yield* configured;
+        const issue = yield* jira.getIssue("ABC-1");
+        expect(issue.descriptionMarkdown).toBe("Intro\n\n<!-- jira:block:1 -->\n\nOutro");
+
+        yield* jira.editIssue({
+          issueKey: "ABC-1",
+          description: {
+            markdown: `${issue.descriptionMarkdown}\n`,
+            baseFingerprint: issue.descriptionFingerprint,
+          },
+        });
+        expect(calls.some((call) => call.method === "PUT")).toBe(false);
+
+        const stale = yield* Effect.flip(
+          jira.editIssue({
+            issueKey: "ABC-1",
+            description: { markdown: "changed", baseFingerprint: "not-the-current-one" },
+          }),
+        );
+        expect(stale.message).toContain("changed in Jira");
+        expect(calls.some((call) => call.method === "PUT")).toBe(false);
+      }),
+      fetch,
+    );
+  });
+
+  it("saves an edited description with the unsupported block kept verbatim", async () => {
+    const { calls, fetch } = fakeJira();
+    await run(
+      Effect.gen(function* () {
+        const jira = yield* configured;
+        const issue = yield* jira.getIssue("ABC-1");
+        yield* jira.editIssue({
+          issueKey: "ABC-1",
+          summary: "Fix it",
+          description: {
+            markdown: issue.descriptionMarkdown.replace("Outro", "Outro **now**"),
+            baseFingerprint: issue.descriptionFingerprint,
+          },
+        });
+      }),
+      fetch,
+    );
+    const put = calls.find((call) => call.method === "PUT");
+    expect(put?.url).toBe("https://acme.atlassian.net/rest/api/3/issue/ABC-1");
+    expect(put?.body).toEqual({
+      fields: {
+        summary: "Fix it",
+        description: {
+          type: "doc",
+          version: 1,
+          content: [
+            DESCRIPTION.content[0],
+            TABLE,
+            {
+              type: "paragraph",
+              content: [
+                { type: "text", text: "Outro " },
+                { type: "text", text: "now", marks: [{ type: "strong" }] },
+              ],
+            },
+          ],
+        },
+      },
+    });
+  });
+
+  it("marks the token's own comments and asks /myself once", async () => {
+    const { calls, fetch } = fakeJira();
+    await run(
+      Effect.gen(function* () {
+        const jira = yield* configured;
+        const first = yield* jira.listComments({ issueKey: "ABC-1" });
+        yield* jira.listComments({ issueKey: "ABC-1", startAt: 0 });
+        expect(first.comments[0]?.mine).toBe(true);
+        expect((yield* jira.getMyself()).accountId).toBe("me");
+      }),
+      fetch,
+    );
+    expect(calls.filter((call) => call.url.endsWith("/myself"))).toHaveLength(1);
+  });
+});
+
 describe("parseJiraState", () => {
   it("reads a missing or corrupt file as empty and drops invalid links", () => {
     expect(parseJiraState(null)).toEqual({ siteUrl: null, email: null, links: {} });

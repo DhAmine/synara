@@ -289,6 +289,19 @@ import type {
   JiraTransition,
   JiraTransitionInput,
   JiraUnlinkThreadResult,
+  JiraAddCommentInput,
+  JiraAssignableUsersInput,
+  JiraAssignIssueInput,
+  JiraComment,
+  JiraCommentsInput,
+  JiraCommentsPage,
+  JiraDeleteCommentInput,
+  JiraDeleteCommentResult,
+  JiraEditIssueInput,
+  JiraProjectInput,
+  JiraProjectStatus,
+  JiraUpdateCommentInput,
+  JiraUser,
 } from "./jira";
 import type {
   ProjectCreateLocalFilePreviewGrantInput,
@@ -1499,6 +1512,15 @@ export interface NativeApi {
     getThreadLink: (input: JiraThreadInput) => Promise<JiraThreadLink | null>;
     linkThread: (input: JiraLinkThreadInput) => Promise<JiraThreadLink>;
     unlinkThread: (input: JiraThreadInput) => Promise<JiraUnlinkThreadResult>;
+    getMyself: () => Promise<JiraTestConnectionResult>;
+    listProjectStatuses: (input: JiraProjectInput) => Promise<ReadonlyArray<JiraProjectStatus>>;
+    searchAssignableUsers: (input: JiraAssignableUsersInput) => Promise<ReadonlyArray<JiraUser>>;
+    assignIssue: (input: JiraAssignIssueInput) => Promise<JiraIssueDetail>;
+    editIssue: (input: JiraEditIssueInput) => Promise<JiraIssueDetail>;
+    listComments: (input: JiraCommentsInput) => Promise<JiraCommentsPage>;
+    addComment: (input: JiraAddCommentInput) => Promise<JiraComment>;
+    updateComment: (input: JiraUpdateCommentInput) => Promise<JiraComment>;
+    deleteComment: (input: JiraDeleteCommentInput) => Promise<JiraDeleteCommentResult>;
   };
   githubInbox: {
     list: (input: GitHubInboxListInput) => Promise<GitHubInboxListResult>;

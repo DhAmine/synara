@@ -1,10 +1,13 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { adfFingerprint } from "./jiraAdf";
 import {
   adfToPlainText,
   buildJiraJql,
   escapeJqlString,
+  isJiraSprintUnavailableError,
+  JIRA_CURRENT_SPRINT_CLAUSE,
   JIRA_DEFAULT_JQL_BOUND,
   JiraError,
   type JiraFetch,
@@ -195,10 +198,21 @@ describe("makeJiraClient", () => {
             key: "ABC-1",
             fields: {
               summary: "Fix login",
-              status: { name: "In Progress", statusCategory: { key: "indeterminate" } },
+              status: {
+                id: "3",
+                name: "In Progress",
+                statusCategory: { key: "indeterminate" },
+              },
               priority: { name: "High" },
               issuetype: { name: "Bug" },
-              assignee: { displayName: "Sam" },
+              assignee: {
+                accountId: "acc-sam",
+                displayName: "Sam",
+                avatarUrls: {
+                  "24x24": "https://avatars.example/24",
+                  "48x48": "https://avatars.example/48",
+                },
+              },
               project: { key: "ABC" },
               updated: "2026-12-01T10:00:00.000+0000",
             },
@@ -211,15 +225,22 @@ describe("makeJiraClient", () => {
     const result = await Effect.runPromise(client.search({ assignedToMe: true }));
 
     expect(result.truncated).toBe(true);
+    expect(result.sprintUnavailable).toBe(false);
     expect(result.issues).toEqual([
       {
         key: "ABC-1",
         summary: "Fix login",
         statusName: "In Progress",
+        statusId: "3",
         statusCategory: "indeterminate",
         priorityName: "High",
         issueTypeName: "Bug",
         assigneeName: "Sam",
+        assignee: {
+          accountId: "acc-sam",
+          displayName: "Sam",
+          avatarUrl: "https://avatars.example/48",
+        },
         projectKey: "ABC",
         updatedAt: "2026-12-01T10:00:00.000+0000",
         url: "https://acme.atlassian.net/browse/ABC-1",
@@ -329,7 +350,7 @@ describe("makeJiraClient", () => {
               {
                 id: "31",
                 name: "Start work",
-                to: { name: "In Progress", statusCategory: { key: "indeterminate" } },
+                to: { id: "3", name: "In Progress", statusCategory: { key: "indeterminate" } },
               },
               { name: "missing id" },
             ],
@@ -341,6 +362,7 @@ describe("makeJiraClient", () => {
         id: "31",
         name: "Start work",
         toStatusName: "In Progress",
+        toStatusId: "3",
         toStatusCategory: "indeterminate",
       },
     ]);
@@ -359,5 +381,271 @@ describe("makeJiraClient", () => {
     const projects = await Effect.runPromise(makeJiraClient(CREDENTIALS, { fetch }).listProjects());
     expect(projects.map((project) => project.key)).toEqual(["ABC", "XYZ"]);
     expect(fetch.calls).toHaveLength(2);
+  });
+});
+
+describe("current sprint", () => {
+  it("adds the open-sprints clause, ANDed with the other filters", () => {
+    expect(buildJiraJql({ assignedToMe: false, currentSprint: true })).toBe(
+      `${JIRA_CURRENT_SPRINT_CLAUSE} ORDER BY updated DESC`,
+    );
+    expect(
+      buildJiraJql({
+        assignedToMe: true,
+        projectKey: "ABC",
+        currentSprint: true,
+        status: { kind: "category", value: "new" },
+        text: "crash",
+      }),
+    ).toBe(
+      'assignee = currentUser() AND project = "ABC" AND sprint in openSprints() AND statusCategory = 2 AND text ~ "crash" ORDER BY updated DESC',
+    );
+    expect(buildJiraJql({ assignedToMe: true, currentSprint: false })).not.toContain("sprint");
+  });
+
+  it("recognises only the sprint-specific 400s as 'no sprints here'", () => {
+    const error = (status: number, message: string) =>
+      new JiraError({ reason: status === 400 ? "request" : "auth", status, message });
+    expect(
+      isJiraSprintUnavailableError(
+        error(
+          400,
+          "Jira returned 400: Field 'sprint' does not exist or you do not have permission to view it.",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      isJiraSprintUnavailableError(
+        error(400, "Jira returned 400: Unable to find JQL function 'openSprints()'."),
+      ),
+    ).toBe(true);
+    expect(
+      isJiraSprintUnavailableError(
+        error(400, "Jira returned 400: The value 'NOPE' does not exist"),
+      ),
+    ).toBe(false);
+    expect(isJiraSprintUnavailableError(error(403, "sprint"))).toBe(false);
+  });
+
+  it("re-runs the search without the clause when the site has no sprints", async () => {
+    const fetch = fakeFetch(({ init }) => {
+      const jql = String(JSON.parse(String(init.body)).jql);
+      return jql.includes("openSprints")
+        ? json(400, {
+            errorMessages: [
+              "Field 'sprint' does not exist or you do not have permission to view it.",
+            ],
+          })
+        : json(200, { isLast: true, issues: [{ key: "ABC-1", fields: { summary: "x" } }] });
+    });
+    const result = await Effect.runPromise(
+      makeJiraClient(CREDENTIALS, { fetch }).search({ assignedToMe: true, currentSprint: true }),
+    );
+    expect(result.sprintUnavailable).toBe(true);
+    expect(result.issues.map((issue) => issue.key)).toEqual(["ABC-1"]);
+    expect(fetch.calls).toHaveLength(2);
+    expect(JSON.parse(String(fetch.calls[1]?.init.body)).jql).toBe(
+      "assignee = currentUser() ORDER BY updated DESC",
+    );
+  });
+
+  it("still reports other JQL errors while the sprint filter is on", async () => {
+    const fetch = fakeFetch(() =>
+      json(400, { errorMessages: ["The value 'NOPE' does not exist"] }),
+    );
+    const error = await failureOf(
+      makeJiraClient(CREDENTIALS, { fetch }).search({
+        assignedToMe: false,
+        projectKey: "NOPE",
+        currentSprint: true,
+      }),
+    );
+    expect(error.message).toContain("does not exist");
+    expect(fetch.calls).toHaveLength(1);
+  });
+});
+
+const adfParagraphDoc = (text: string) => ({
+  type: "doc",
+  version: 1,
+  content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+});
+
+describe("makeJiraClient edits", () => {
+  it("lists a project's statuses once each, to do → done", async () => {
+    const fetch = fakeFetch(() =>
+      json(200, [
+        {
+          name: "Bug",
+          statuses: [
+            { id: "10", name: "Done", statusCategory: { key: "done" } },
+            { id: "1", name: "To Do", statusCategory: { key: "new" } },
+            { id: "3", name: "In Progress", statusCategory: { key: "indeterminate" } },
+          ],
+        },
+        {
+          name: "Task",
+          statuses: [
+            { id: "1", name: "To Do", statusCategory: { key: "new" } },
+            { id: "4", name: "Review", statusCategory: { key: "indeterminate" } },
+          ],
+        },
+      ]),
+    );
+    const statuses = await Effect.runPromise(
+      makeJiraClient(CREDENTIALS, { fetch }).listProjectStatuses("ABC"),
+    );
+    expect(statuses.map((status) => status.id)).toEqual(["1", "3", "4", "10"]);
+    expect(fetch.calls[0]?.url).toBe("https://acme.atlassian.net/rest/api/3/project/ABC/statuses");
+  });
+
+  it("searches assignable users for the issue and drops inactive ones", async () => {
+    const fetch = fakeFetch(() =>
+      json(200, [
+        { accountId: "a1", displayName: "Ann", avatarUrls: { "48x48": "https://x/a1" } },
+        { accountId: "a2", displayName: "Gone", active: false },
+        { displayName: "no id" },
+      ]),
+    );
+    const users = await Effect.runPromise(
+      makeJiraClient(CREDENTIALS, { fetch }).searchAssignableUsers("ABC-1", " an "),
+    );
+    expect(users).toEqual([{ accountId: "a1", displayName: "Ann", avatarUrl: "https://x/a1" }]);
+    const url = new URL(fetch.calls[0]!.url);
+    expect(url.pathname).toBe("/rest/api/3/user/assignable/search");
+    expect(url.searchParams.get("issueKey")).toBe("ABC-1");
+    expect(url.searchParams.get("query")).toBe("an");
+  });
+
+  it("assigns and unassigns with PUT …/assignee", async () => {
+    const fetch = fakeFetch(() => new Response(null, { status: 204 }));
+    const client = makeJiraClient(CREDENTIALS, { fetch });
+    await Effect.runPromise(client.assign("ABC-1", "a1"));
+    await Effect.runPromise(client.assign("ABC-1", null));
+    expect(fetch.calls.map((call) => `${call.init.method} ${call.url}`)).toEqual([
+      "PUT https://acme.atlassian.net/rest/api/3/issue/ABC-1/assignee",
+      "PUT https://acme.atlassian.net/rest/api/3/issue/ABC-1/assignee",
+    ]);
+    expect(JSON.parse(String(fetch.calls[0]?.init.body))).toEqual({ accountId: "a1" });
+    expect(JSON.parse(String(fetch.calls[1]?.init.body))).toEqual({ accountId: null });
+  });
+
+  it("edits only the fields given and skips the request when there are none", async () => {
+    const fetch = fakeFetch(() => new Response(null, { status: 204 }));
+    const client = makeJiraClient(CREDENTIALS, { fetch });
+    await Effect.runPromise(client.editIssue("ABC-1", {}));
+    expect(fetch.calls).toHaveLength(0);
+    await Effect.runPromise(client.editIssue("ABC-1", { summary: "New title" }));
+    const description = { type: "doc" as const, version: 1, content: [] };
+    await Effect.runPromise(client.editIssue("ABC-1", { description }));
+    expect(fetch.calls[0]?.init.method).toBe("PUT");
+    expect(fetch.calls[0]?.url).toBe("https://acme.atlassian.net/rest/api/3/issue/ABC-1");
+    expect(JSON.parse(String(fetch.calls[0]?.init.body))).toEqual({
+      fields: { summary: "New title" },
+    });
+    expect(JSON.parse(String(fetch.calls[1]?.init.body))).toEqual({ fields: { description } });
+  });
+
+  it("shows Jira's field errors for a rejected edit", async () => {
+    const fetch = fakeFetch(() =>
+      json(400, {
+        errorMessages: [],
+        errors: { summary: "You must specify a summary of the issue." },
+      }),
+    );
+    const error = await failureOf(
+      makeJiraClient(CREDENTIALS, { fetch }).editIssue("ABC-1", { summary: "x" }),
+    );
+    expect(error.reason).toBe("request");
+    expect(error.status).toBe(400);
+    expect(error.message).toBe("Jira returned 400: You must specify a summary of the issue.");
+  });
+
+  it("pages comments newest first and marks the token's own", async () => {
+    const body = adfParagraphDoc;
+    const fetch = fakeFetch(() =>
+      json(200, {
+        startAt: 0,
+        maxResults: 20,
+        total: 21,
+        comments: [
+          {
+            id: "100",
+            author: { accountId: "me", displayName: "Me" },
+            body: body("**mine**"),
+            created: "2026-12-02T10:00:00.000+0000",
+            updated: "2026-12-02T10:00:00.000+0000",
+          },
+          { id: "99", author: { accountId: "other", displayName: "Other" }, body: body("theirs") },
+        ],
+      }),
+    );
+    const page = await Effect.runPromise(
+      makeJiraClient(CREDENTIALS, { fetch }).listComments("ABC-1", 0, "me"),
+    );
+    expect(page.hasMore).toBe(true);
+    expect(page.total).toBe(21);
+    expect(page.comments.map((comment) => [comment.id, comment.mine])).toEqual([
+      ["100", true],
+      ["99", false],
+    ]);
+    expect(page.comments[0]?.bodyMarkdown).toBe("\\*\\*mine\\*\\*");
+    const url = new URL(fetch.calls[0]!.url);
+    expect(url.pathname).toBe("/rest/api/3/issue/ABC-1/comment");
+    expect(url.searchParams.get("orderBy")).toBe("-created");
+    expect(url.searchParams.get("startAt")).toBe("0");
+  });
+
+  it("adds, updates and deletes comments with ADF bodies", async () => {
+    const created = {
+      id: "7",
+      author: { accountId: "me", displayName: "Me" },
+      body: { type: "doc", version: 1, content: [] },
+    };
+    const fetch = fakeFetch(({ init }) =>
+      init.method === "DELETE" ? new Response(null, { status: 204 }) : json(201, created),
+    );
+    const client = makeJiraClient(CREDENTIALS, { fetch });
+    const adf = { type: "doc" as const, version: 1, content: [] };
+    const comment = await Effect.runPromise(client.addComment("ABC-1", adf, "me"));
+    expect(comment).toMatchObject({ id: "7", mine: true });
+    await Effect.runPromise(client.updateComment("ABC-1", "7", adf, "me"));
+    await Effect.runPromise(client.deleteComment("ABC-1", "7"));
+    expect(fetch.calls.map((call) => `${call.init.method} ${call.url}`)).toEqual([
+      "POST https://acme.atlassian.net/rest/api/3/issue/ABC-1/comment",
+      "PUT https://acme.atlassian.net/rest/api/3/issue/ABC-1/comment/7",
+      "DELETE https://acme.atlassian.net/rest/api/3/issue/ABC-1/comment/7",
+    ]);
+    expect(JSON.parse(String(fetch.calls[0]?.init.body))).toEqual({ body: adf });
+  });
+
+  it("maps a forbidden comment delete to an auth error", async () => {
+    const fetch = fakeFetch(() => json(403, { errorMessages: ["No permission"] }));
+    const error = await failureOf(
+      makeJiraClient(CREDENTIALS, { fetch }).deleteComment("ABC-1", "7"),
+    );
+    expect(error.reason).toBe("auth");
+    expect(error.message).not.toContain(CREDENTIALS.apiToken);
+  });
+
+  it("reads issue detail with editor and display markdown and a fingerprint", async () => {
+    const description = {
+      type: "doc",
+      version: 1,
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "See table" }] },
+        { type: "table", content: [] },
+      ],
+    };
+    const fetch = fakeFetch(() =>
+      json(200, { key: "ABC-3", fields: { summary: "Crash", description } }),
+    );
+    const detail = await Effect.runPromise(
+      makeJiraClient(CREDENTIALS, { fetch }).getIssue("ABC-3"),
+    );
+    expect(detail.descriptionMarkdown).toBe("See table\n\n<!-- jira:block:1 -->");
+    expect(detail.descriptionDisplayMarkdown).toBe("See table");
+    expect(detail.descriptionHasRichContent).toBe(true);
+    expect(detail.descriptionFingerprint).toBe(adfFingerprint(description));
   });
 });

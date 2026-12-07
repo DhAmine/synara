@@ -3,11 +3,24 @@ import * as Rpc from "effect/unstable/rpc/Rpc";
 import * as RpcGroup from "effect/unstable/rpc/RpcGroup";
 
 import {
+  JiraAddCommentInput,
+  JiraAssignableUsersInput,
+  JiraAssignIssueInput,
+  JiraComment,
+  JiraCommentsInput,
+  JiraCommentsPage,
   JiraConfigStatus,
+  JiraDeleteCommentInput,
+  JiraDeleteCommentResult,
+  JiraEditIssueInput,
   JiraIssueDetail,
   JiraIssueInput,
   JiraLinkThreadInput,
   JiraProject,
+  JiraProjectInput,
+  JiraProjectStatus,
+  JiraUpdateCommentInput,
+  JiraUser,
   JiraSaveConfigInput,
   JiraSearchInput,
   JiraSearchResult,
@@ -96,6 +109,60 @@ export const WsJiraUnlinkThreadRpc = Rpc.make(WS_METHODS.jiraUnlinkThread, {
   error: WsRpcError,
 });
 
+export const WsJiraGetMyselfRpc = Rpc.make(WS_METHODS.jiraGetMyself, {
+  payload: Schema.Struct({}),
+  success: JiraTestConnectionResult,
+  error: WsRpcError,
+});
+
+export const WsJiraListProjectStatusesRpc = Rpc.make(WS_METHODS.jiraListProjectStatuses, {
+  payload: JiraProjectInput,
+  success: Schema.Array(JiraProjectStatus),
+  error: WsRpcError,
+});
+
+export const WsJiraSearchAssignableUsersRpc = Rpc.make(WS_METHODS.jiraSearchAssignableUsers, {
+  payload: JiraAssignableUsersInput,
+  success: Schema.Array(JiraUser),
+  error: WsRpcError,
+});
+
+export const WsJiraAssignIssueRpc = Rpc.make(WS_METHODS.jiraAssignIssue, {
+  payload: JiraAssignIssueInput,
+  success: JiraIssueDetail,
+  error: WsRpcError,
+});
+
+export const WsJiraEditIssueRpc = Rpc.make(WS_METHODS.jiraEditIssue, {
+  payload: JiraEditIssueInput,
+  success: JiraIssueDetail,
+  error: WsRpcError,
+});
+
+export const WsJiraListCommentsRpc = Rpc.make(WS_METHODS.jiraListComments, {
+  payload: JiraCommentsInput,
+  success: JiraCommentsPage,
+  error: WsRpcError,
+});
+
+export const WsJiraAddCommentRpc = Rpc.make(WS_METHODS.jiraAddComment, {
+  payload: JiraAddCommentInput,
+  success: JiraComment,
+  error: WsRpcError,
+});
+
+export const WsJiraUpdateCommentRpc = Rpc.make(WS_METHODS.jiraUpdateComment, {
+  payload: JiraUpdateCommentInput,
+  success: JiraComment,
+  error: WsRpcError,
+});
+
+export const WsJiraDeleteCommentRpc = Rpc.make(WS_METHODS.jiraDeleteComment, {
+  payload: JiraDeleteCommentInput,
+  success: JiraDeleteCommentResult,
+  error: WsRpcError,
+});
+
 export const WsJiraRpcGroup = RpcGroup.make(
   WsJiraGetConfigRpc,
   WsJiraSaveConfigRpc,
@@ -109,4 +176,13 @@ export const WsJiraRpcGroup = RpcGroup.make(
   WsJiraGetThreadLinkRpc,
   WsJiraLinkThreadRpc,
   WsJiraUnlinkThreadRpc,
+  WsJiraGetMyselfRpc,
+  WsJiraListProjectStatusesRpc,
+  WsJiraSearchAssignableUsersRpc,
+  WsJiraAssignIssueRpc,
+  WsJiraEditIssueRpc,
+  WsJiraListCommentsRpc,
+  WsJiraAddCommentRpc,
+  WsJiraUpdateCommentRpc,
+  WsJiraDeleteCommentRpc,
 );

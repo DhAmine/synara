@@ -9,10 +9,11 @@ import {
   JIRA_AUTH_ERROR_CODE,
   JIRA_NETWORK_ERROR_CODE,
   JIRA_NOT_CONFIGURED_ERROR_CODE,
+  type JiraCommentsPage,
   type JiraSearchInput,
   type ThreadId,
 } from "@synara/contracts";
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { ensureNativeApi } from "~/nativeApi";
 
@@ -32,10 +33,16 @@ export const jiraQueryKeys = {
       input.status?.kind ?? null,
       input.status?.value ?? null,
       input.text ?? null,
+      input.currentSprint === true,
     ] as const,
   issue: (issueKey: string) => ["jira", "issue", issueKey] as const,
   transitions: (issueKey: string) => ["jira", "transitions", issueKey] as const,
   threadLink: (threadId: ThreadId) => ["jira", "thread-link", threadId] as const,
+  myself: ["jira", "myself"] as const,
+  projectStatuses: (projectKey: string) => ["jira", "project-statuses", projectKey] as const,
+  assignableUsers: (issueKey: string, query: string) =>
+    ["jira", "assignable-users", issueKey, query] as const,
+  comments: (issueKey: string) => ["jira", "comments", issueKey] as const,
 };
 
 /** Jira issues change on someone else's schedule; poll while the panel is visible. */
@@ -109,6 +116,63 @@ export function jiraTransitionsQueryOptions(issueKey: string, enabled: boolean) 
     staleTime: 30_000,
     retry: retryJira,
   });
+}
+
+/** The API token's own account; it only changes with the Jira settings. */
+export function jiraMyselfQueryOptions(enabled: boolean) {
+  return queryOptions({
+    queryKey: jiraQueryKeys.myself,
+    queryFn: () => ensureNativeApi().jira.getMyself(),
+    enabled,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: retryJira,
+  });
+}
+
+/** A project's statuses, for the board's columns; workflows rarely change. */
+export function jiraProjectStatusesQueryOptions(projectKey: string | null) {
+  return queryOptions({
+    queryKey: jiraQueryKeys.projectStatuses(projectKey ?? ""),
+    queryFn: () => ensureNativeApi().jira.listProjectStatuses({ projectKey: projectKey ?? "" }),
+    enabled: projectKey !== null,
+    staleTime: 10 * 60_000,
+    retry: retryJira,
+  });
+}
+
+export function jiraAssignableUsersQueryOptions(issueKey: string, query: string, enabled: boolean) {
+  return queryOptions({
+    queryKey: jiraQueryKeys.assignableUsers(issueKey, query),
+    queryFn: () => ensureNativeApi().jira.searchAssignableUsers({ issueKey, query }),
+    enabled,
+    staleTime: 60_000,
+    retry: retryJira,
+    placeholderData: (previous) => previous,
+  });
+}
+
+/** Newest first, a page at a time ("Load more"). */
+export function jiraCommentsQueryOptions(issueKey: string) {
+  return infiniteQueryOptions({
+    queryKey: jiraQueryKeys.comments(issueKey),
+    queryFn: ({ pageParam }) =>
+      ensureNativeApi().jira.listComments({ issueKey, startAt: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage: JiraCommentsPage) =>
+      lastPage.hasMore ? lastPage.startAt + lastPage.comments.length : undefined,
+    staleTime: 60_000,
+    retry: retryJira,
+  });
+}
+
+/** A failed Jira call as a toast's description: auth failures point at Settings → Jira. */
+export function jiraErrorDescription(error: unknown, fallback: string): string {
+  if (jiraErrorCode(error) === JIRA_AUTH_ERROR_CODE) {
+    return error instanceof Error && error.message
+      ? error.message
+      : "Jira rejected the API token. Check it in Settings → Jira.";
+  }
+  return error instanceof Error && error.message ? error.message : fallback;
 }
 
 export function jiraThreadLinkQueryOptions(threadId: ThreadId, enabled: boolean) {

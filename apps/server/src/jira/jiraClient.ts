@@ -1,24 +1,33 @@
 // FILE: jiraClient.ts
 // Purpose: Jira Cloud REST v3 access for the Jira panel: the JQL the panel's filters build,
-//          Atlassian Document Format to plain text, and a small client over an injected
+//          the issue, comment, assignee and status calls, and a small client over an injected
 //          `fetch` that maps failures to typed JiraErrors. Nothing here reads or stores
 //          credentials; the service hands them in per call. The token and the Authorization
-//          header never appear in an error.
+//          header never appear in an error. Rich text goes through `jiraAdf.ts`.
 // Layer: Server integration (pure helpers + HTTP client)
 // Exports: JiraError, normalizeJiraSiteUrl, escapeJqlString, buildJiraJql, adfToPlainText,
-//          jiraIssueUrl, makeJiraClient, JiraClient, JiraCredentials, JiraFetch
+//          isJiraSprintUnavailableError, jiraIssueUrl, jiraErrorFromResponse, makeJiraClient,
+//          JiraClient, JiraCredentials, JiraFetch
 
 import type {
+  JiraComment,
+  JiraCommentsPage,
   JiraIssueDetail,
   JiraIssueSummary,
   JiraProject,
+  JiraProjectStatus,
   JiraSearchInput,
   JiraSearchResult,
   JiraStatusCategory,
   JiraTestConnectionResult,
   JiraTransition,
+  JiraUser,
 } from "@synara/contracts";
 import { Effect, Schema } from "effect";
+
+import { type AdfDoc, adfFingerprint, adfToMarkdown, adfToPlainText } from "./jiraAdf";
+
+export { adfToPlainText };
 
 export const JiraErrorReason = Schema.Literals([
   "not-configured",
@@ -49,8 +58,12 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 const SEARCH_PAGE_SIZE = 50;
 const PROJECT_PAGE_SIZE = 100;
 const PROJECT_PAGE_LIMIT = 5;
+const COMMENT_PAGE_SIZE = 20;
+const ASSIGNABLE_USER_LIMIT = 20;
 /** Search with no filter at all still needs a bound: Jira rejects unbounded JQL. */
 export const JIRA_DEFAULT_JQL_BOUND = "updated >= -30d";
+/** Issues in a sprint that has started and not closed. Needs Jira Software. */
+export const JIRA_CURRENT_SPRINT_CLAUSE = "sprint in openSprints()";
 
 const SEARCH_FIELDS = [
   "summary",
@@ -101,6 +114,7 @@ export function buildJiraJql(input: JiraSearchInput): string {
   const clauses: string[] = [];
   if (input.assignedToMe) clauses.push("assignee = currentUser()");
   if (input.projectKey) clauses.push(`project = ${escapeJqlString(input.projectKey)}`);
+  if (input.currentSprint) clauses.push(JIRA_CURRENT_SPRINT_CLAUSE);
   if (input.status) {
     if (input.status.kind === "category") {
       if (input.status.value !== "unknown") {
@@ -114,6 +128,18 @@ export function buildJiraJql(input: JiraSearchInput): string {
   if (text) clauses.push(`text ~ ${escapeJqlString(text)}`);
   if (clauses.length === 0) clauses.push(JIRA_DEFAULT_JQL_BOUND);
   return `${clauses.join(" AND ")} ORDER BY updated DESC`;
+}
+
+/**
+ * Jira's 400 for a sprint clause on a site without Jira Software ("Field 'sprint' does not
+ * exist…") or where `openSprints()` is unknown. Any other 400 is a real JQL error to show.
+ */
+export function isJiraSprintUnavailableError(error: JiraError): boolean {
+  return (
+    error.reason === "request" &&
+    error.status === 400 &&
+    /\bsprint\b|opensprints/iu.test(error.message)
+  );
 }
 
 export function jiraIssueUrl(siteUrl: string, issueKey: string): string {
@@ -134,121 +160,8 @@ function asArray(value: unknown): ReadonlyArray<unknown> {
   return Array.isArray(value) ? value : [];
 }
 
-const BLOCK_NODE_TYPES = new Set([
-  "paragraph",
-  "heading",
-  "blockquote",
-  "codeBlock",
-  "panel",
-  "rule",
-  "bulletList",
-  "orderedList",
-  "table",
-  "mediaSingle",
-  "mediaGroup",
-  "expand",
-  "nestedExpand",
-  "decisionList",
-  "taskList",
-]);
-
-function adfChildren(node: Record<string, unknown>): string {
-  return asArray(node.content)
-    .map((child) => adfNodeText(child))
-    .join("");
-}
-
-function adfBlockChildren(node: Record<string, unknown>): string {
-  return asArray(node.content)
-    .map((child) => adfNodeText(child).replace(/\n+$/u, ""))
-    .filter((text) => text.length > 0)
-    .join("\n");
-}
-
-function prefixLines(text: string, prefix: string, continuation: string): string {
-  return text
-    .split("\n")
-    .map((line, index) => (index === 0 ? prefix : continuation) + line)
-    .join("\n");
-}
-
-function adfNodeText(value: unknown): string {
-  const node = asRecord(value);
-  if (!node) return "";
-  const attrs = asRecord(node.attrs) ?? {};
-  switch (node.type) {
-    case "text":
-      return asString(node.text) ?? "";
-    case "hardBreak":
-      return "\n";
-    case "mention":
-      return asString(attrs.text) ?? "";
-    case "emoji":
-      return asString(attrs.text) ?? asString(attrs.shortName) ?? "";
-    case "date": {
-      const timestamp = Number(asString(attrs.timestamp));
-      return Number.isFinite(timestamp) ? new Date(timestamp).toISOString().slice(0, 10) : "";
-    }
-    case "status":
-      return asString(attrs.text) ?? "";
-    case "inlineCard":
-    case "blockCard":
-    case "embedCard":
-      return asString(attrs.url) ?? "";
-    case "rule":
-      return "---\n\n";
-    case "codeBlock":
-      return `\`\`\`\n${adfChildren(node)}\n\`\`\`\n\n`;
-    case "blockquote":
-      return `${prefixLines(adfBlockChildren(node), "> ", "> ")}\n\n`;
-    case "bulletList":
-      return `${asArray(node.content)
-        .map((item) => prefixLines(adfBlockChildren(asRecord(item) ?? {}), "- ", "  "))
-        .join("\n")}\n\n`;
-    case "orderedList": {
-      const start = typeof attrs.order === "number" ? attrs.order : 1;
-      return `${asArray(node.content)
-        .map((item, index) =>
-          prefixLines(adfBlockChildren(asRecord(item) ?? {}), `${start + index}. `, "   "),
-        )
-        .join("\n")}\n\n`;
-    }
-    case "taskList":
-      return `${asArray(node.content)
-        .map((item) => {
-          const record = asRecord(item) ?? {};
-          const done = asRecord(record.attrs)?.state === "DONE";
-          return `${done ? "[x]" : "[ ]"} ${adfChildren(record)}`;
-        })
-        .join("\n")}\n\n`;
-    case "table":
-      return `${asArray(node.content)
-        .map((row) =>
-          asArray(asRecord(row)?.content)
-            .map((cell) => adfBlockChildren(asRecord(cell) ?? {}).replace(/\n/gu, " "))
-            .join(" | "),
-        )
-        .join("\n")}\n\n`;
-    default: {
-      const text = adfChildren(node);
-      return typeof node.type === "string" && BLOCK_NODE_TYPES.has(node.type) && text.length > 0
-        ? `${text}\n\n`
-        : text;
-    }
-  }
-}
-
-/**
- * Atlassian Document Format (v3 rich text) to readable plain text: paragraphs separated by a
- * blank line, lists as `-`/`1.` items, code fenced, mentions and links as their text. A plain
- * string (v2 payloads) passes through; anything unreadable becomes "".
- */
-export function adfToPlainText(document: unknown): string {
-  if (typeof document === "string") return document.trim();
-  return adfNodeText(document)
-    .replace(/[ \t]+\n/gu, "\n")
-    .replace(/\n{3,}/gu, "\n\n")
-    .trim();
+function asCount(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : fallback;
 }
 
 function statusCategoryOf(value: unknown): JiraStatusCategory {
@@ -258,6 +171,20 @@ function statusCategoryOf(value: unknown): JiraStatusCategory {
 
 function displayName(value: unknown): string | null {
   return asString(asRecord(value)?.displayName);
+}
+
+/** A Jira user object (`assignee`, `author`, assignable search entries). */
+export function jiraUserFrom(value: unknown): JiraUser | null {
+  const user = asRecord(value);
+  const accountId = asString(user?.accountId);
+  if (!user || !accountId) return null;
+  const avatars = asRecord(user.avatarUrls) ?? {};
+  return {
+    accountId,
+    displayName: asString(user.displayName) ?? accountId,
+    avatarUrl:
+      asString(avatars["48x48"]) ?? asString(avatars["32x32"]) ?? asString(avatars["24x24"]),
+  };
 }
 
 function issueSummaryFrom(siteUrl: string, raw: unknown): JiraIssueSummary | null {
@@ -270,10 +197,12 @@ function issueSummaryFrom(siteUrl: string, raw: unknown): JiraIssueSummary | nul
     key,
     summary: asString(fields.summary) ?? "",
     statusName: asString(status?.name) ?? "Unknown",
+    statusId: asString(status?.id),
     statusCategory: statusCategoryOf(status?.statusCategory),
     priorityName: asString(asRecord(fields.priority)?.name),
     issueTypeName: asString(asRecord(fields.issuetype)?.name),
     assigneeName: displayName(fields.assignee),
+    assignee: jiraUserFrom(fields.assignee),
     projectKey: asString(asRecord(fields.project)?.key),
     updatedAt: asString(fields.updated),
     url: jiraIssueUrl(siteUrl, key),
@@ -284,11 +213,35 @@ function issueDetailFrom(siteUrl: string, raw: unknown): JiraIssueDetail | null 
   const summary = issueSummaryFrom(siteUrl, raw);
   if (!summary) return null;
   const fields = asRecord(asRecord(raw)?.fields) ?? {};
+  const edit = adfToMarkdown(fields.description);
   return {
     ...summary,
     reporterName: displayName(fields.reporter),
     createdAt: asString(fields.created),
     descriptionText: adfToPlainText(fields.description),
+    descriptionMarkdown: edit.markdown,
+    descriptionDisplayMarkdown: adfToMarkdown(fields.description, { mode: "display" }).markdown,
+    descriptionFingerprint: adfFingerprint(fields.description ?? null),
+    descriptionHasRichContent: edit.hasRichContent,
+  };
+}
+
+function commentFrom(raw: unknown, myAccountId: string | null): JiraComment | null {
+  const comment = asRecord(raw);
+  const id = asString(comment?.id);
+  if (!comment || !id) return null;
+  const author = jiraUserFrom(comment.author);
+  const edit = adfToMarkdown(comment.body);
+  return {
+    id,
+    author,
+    bodyMarkdown: edit.markdown,
+    bodyDisplayMarkdown: adfToMarkdown(comment.body, { mode: "display" }).markdown,
+    bodyFingerprint: adfFingerprint(comment.body ?? null),
+    bodyHasRichContent: edit.hasRichContent,
+    createdAt: asString(comment.created),
+    updatedAt: asString(comment.updated),
+    mine: myAccountId !== null && author?.accountId === myAccountId,
   };
 }
 
@@ -333,17 +286,62 @@ export function jiraErrorFromResponse(status: number, body: unknown): JiraError 
   });
 }
 
+const unreadable = (what: string) =>
+  new JiraError({ reason: "request", message: `Jira sent ${what} Synara could not read.` });
+
 // ── Client ──────────────────────────────────────────────────────────────────
+
+export interface JiraIssueFieldChanges {
+  readonly summary?: string;
+  /** null clears the description. */
+  readonly description?: AdfDoc | null;
+}
 
 export interface JiraClient {
   readonly myself: () => Effect.Effect<JiraTestConnectionResult, JiraError>;
   readonly listProjects: () => Effect.Effect<ReadonlyArray<JiraProject>, JiraError>;
+  readonly listProjectStatuses: (
+    projectKey: string,
+  ) => Effect.Effect<ReadonlyArray<JiraProjectStatus>, JiraError>;
   readonly search: (input: JiraSearchInput) => Effect.Effect<JiraSearchResult, JiraError>;
   readonly getIssue: (issueKey: string) => Effect.Effect<JiraIssueDetail, JiraError>;
+  /** The description exactly as Jira stores it (ADF or null), for a merge before saving. */
+  readonly getIssueDescription: (issueKey: string) => Effect.Effect<unknown, JiraError>;
   readonly listTransitions: (
     issueKey: string,
   ) => Effect.Effect<ReadonlyArray<JiraTransition>, JiraError>;
   readonly transition: (issueKey: string, transitionId: string) => Effect.Effect<void, JiraError>;
+  readonly searchAssignableUsers: (
+    issueKey: string,
+    query: string,
+  ) => Effect.Effect<ReadonlyArray<JiraUser>, JiraError>;
+  readonly assign: (issueKey: string, accountId: string | null) => Effect.Effect<void, JiraError>;
+  readonly editIssue: (
+    issueKey: string,
+    changes: JiraIssueFieldChanges,
+  ) => Effect.Effect<void, JiraError>;
+  readonly listComments: (
+    issueKey: string,
+    startAt: number,
+    myAccountId: string | null,
+  ) => Effect.Effect<JiraCommentsPage, JiraError>;
+  /** The comment's body exactly as Jira stores it, for a merge before saving. */
+  readonly getCommentBody: (
+    issueKey: string,
+    commentId: string,
+  ) => Effect.Effect<unknown, JiraError>;
+  readonly addComment: (
+    issueKey: string,
+    body: AdfDoc,
+    myAccountId: string | null,
+  ) => Effect.Effect<JiraComment, JiraError>;
+  readonly updateComment: (
+    issueKey: string,
+    commentId: string,
+    body: AdfDoc,
+    myAccountId: string | null,
+  ) => Effect.Effect<JiraComment, JiraError>;
+  readonly deleteComment: (issueKey: string, commentId: string) => Effect.Effect<void, JiraError>;
 }
 
 interface JiraResponse {
@@ -351,8 +349,14 @@ interface JiraResponse {
   readonly body: unknown;
 }
 
+type JiraMethod = "GET" | "POST" | "PUT" | "DELETE";
+
 function issuePath(issueKey: string): string {
   return `/rest/api/3/issue/${encodeURIComponent(issueKey)}`;
+}
+
+function commentPath(issueKey: string, commentId: string): string {
+  return `${issuePath(issueKey)}/comment/${encodeURIComponent(commentId)}`;
 }
 
 export function makeJiraClient(
@@ -370,7 +374,7 @@ export function makeJiraClient(
   /** Any status: callers decide which ones are failures (search falls back on 404/410). */
   const send = (
     path: string,
-    init: { readonly method?: "GET" | "POST"; readonly body?: unknown } = {},
+    init: { readonly method?: JiraMethod; readonly body?: unknown } = {},
   ): Effect.Effect<JiraResponse, JiraError> =>
     Effect.tryPromise({
       try: async () => {
@@ -408,7 +412,7 @@ export function makeJiraClient(
 
   const request = (
     path: string,
-    init: { readonly method?: "GET" | "POST"; readonly body?: unknown } = {},
+    init: { readonly method?: JiraMethod; readonly body?: unknown } = {},
   ): Effect.Effect<unknown, JiraError> =>
     send(path, init).pipe(
       Effect.flatMap((response) =>
@@ -424,7 +428,7 @@ export function makeJiraClient(
       return issue ? [issue] : [];
     });
 
-  const search: JiraClient["search"] = (input) =>
+  const searchOnce = (input: JiraSearchInput) =>
     Effect.gen(function* () {
       const jql = buildJiraJql(input);
       const enhanced = yield* send("/rest/api/3/search/jql", {
@@ -455,19 +459,31 @@ export function makeJiraClient(
       return { issues, truncated: total > issues.length };
     });
 
+  const search: JiraClient["search"] = (input) =>
+    searchOnce(input).pipe(
+      Effect.map((result) => ({ ...result, sprintUnavailable: false })),
+      // No sprints on this site or project: not an error state, the list just runs without
+      // the clause and the panel greys the toggle out.
+      Effect.catch((error) =>
+        input.currentSprint && isJiraSprintUnavailableError(error)
+          ? searchOnce({ ...input, currentSprint: false }).pipe(
+              Effect.map((result) => ({ ...result, sprintUnavailable: true })),
+            )
+          : Effect.fail(error),
+      ),
+    );
+
   const getIssue: JiraClient["getIssue"] = (issueKey) =>
     request(`${issuePath(issueKey)}?fields=${DETAIL_FIELDS.join(",")}`).pipe(
       Effect.flatMap((body) => {
         const detail = issueDetailFrom(credentials.siteUrl, body);
-        return detail
-          ? Effect.succeed(detail)
-          : Effect.fail(
-              new JiraError({
-                reason: "request",
-                message: "Jira sent an issue Synara could not read.",
-              }),
-            );
+        return detail ? Effect.succeed(detail) : Effect.fail(unreadable("an issue"));
       }),
+    );
+
+  const getIssueDescription: JiraClient["getIssueDescription"] = (issueKey) =>
+    request(`${issuePath(issueKey)}?fields=description`).pipe(
+      Effect.map((body) => asRecord(asRecord(body)?.fields)?.description ?? null),
     );
 
   const listTransitions: JiraClient["listTransitions"] = (issueKey) =>
@@ -484,6 +500,7 @@ export function makeJiraClient(
               id,
               name,
               toStatusName: asString(to?.name) ?? name,
+              toStatusId: asString(to?.id),
               toStatusCategory: statusCategoryOf(to?.statusCategory),
             },
           ];
@@ -519,6 +536,115 @@ export function makeJiraClient(
       return projects;
     });
 
+  /**
+   * Every status the project's issue types use, once each, in workflow order per category
+   * (to do, in progress, done), which is how Jira lays out a board's default columns.
+   */
+  const listProjectStatuses: JiraClient["listProjectStatuses"] = (projectKey) =>
+    request(`/rest/api/3/project/${encodeURIComponent(projectKey)}/statuses`).pipe(
+      Effect.map((body) => {
+        const seen = new Map<string, JiraProjectStatus>();
+        for (const issueType of asArray(body)) {
+          for (const entry of asArray(asRecord(issueType)?.statuses)) {
+            const status = asRecord(entry);
+            const id = asString(status?.id);
+            const name = asString(status?.name);
+            if (!status || !id || !name || seen.has(id)) continue;
+            seen.set(id, { id, name, category: statusCategoryOf(status.statusCategory) });
+          }
+        }
+        const rank: Record<JiraStatusCategory, number> = {
+          new: 0,
+          indeterminate: 1,
+          done: 2,
+          unknown: 3,
+        };
+        return [...seen.values()].toSorted(
+          (left, right) => rank[left.category] - rank[right.category],
+        );
+      }),
+    );
+
+  const searchAssignableUsers: JiraClient["searchAssignableUsers"] = (issueKey, query) => {
+    const params = new URLSearchParams({
+      issueKey,
+      query: query.trim(),
+      maxResults: String(ASSIGNABLE_USER_LIMIT),
+    });
+    return request(`/rest/api/3/user/assignable/search?${params.toString()}`).pipe(
+      Effect.map((body) =>
+        asArray(body).flatMap((entry) => {
+          // Deactivated accounts cannot take issues; app and bot accounts can.
+          if (asRecord(entry)?.active === false) return [];
+          const user = jiraUserFrom(entry);
+          return user ? [user] : [];
+        }),
+      ),
+    );
+  };
+
+  const assign: JiraClient["assign"] = (issueKey, accountId) =>
+    request(`${issuePath(issueKey)}/assignee`, { method: "PUT", body: { accountId } }).pipe(
+      Effect.asVoid,
+    );
+
+  const editIssue: JiraClient["editIssue"] = (issueKey, changes) => {
+    const fields: Record<string, unknown> = {};
+    if (changes.summary !== undefined) fields.summary = changes.summary;
+    if (changes.description !== undefined) fields.description = changes.description;
+    if (Object.keys(fields).length === 0) return Effect.void;
+    return request(issuePath(issueKey), { method: "PUT", body: { fields } }).pipe(Effect.asVoid);
+  };
+
+  const listComments: JiraClient["listComments"] = (issueKey, startAt, myAccountId) => {
+    const params = new URLSearchParams({
+      orderBy: "-created",
+      startAt: String(startAt),
+      maxResults: String(COMMENT_PAGE_SIZE),
+    });
+    return request(`${issuePath(issueKey)}/comment?${params.toString()}`).pipe(
+      Effect.map((raw) => {
+        const body = asRecord(raw) ?? {};
+        const comments = asArray(body.comments).flatMap((entry) => {
+          const comment = commentFrom(entry, myAccountId);
+          return comment ? [comment] : [];
+        });
+        const pageStart = asCount(body.startAt, startAt);
+        const total = asCount(body.total, pageStart + comments.length);
+        const fetched = asArray(body.comments).length;
+        return {
+          comments,
+          startAt: pageStart,
+          total,
+          hasMore: fetched > 0 && pageStart + fetched < total,
+        };
+      }),
+    );
+  };
+
+  const readComment = (raw: unknown, myAccountId: string | null) => {
+    const comment = commentFrom(raw, myAccountId);
+    return comment ? Effect.succeed(comment) : Effect.fail(unreadable("a comment"));
+  };
+
+  const getCommentBody: JiraClient["getCommentBody"] = (issueKey, commentId) =>
+    request(commentPath(issueKey, commentId)).pipe(
+      Effect.map((body) => asRecord(body)?.body ?? null),
+    );
+
+  const addComment: JiraClient["addComment"] = (issueKey, body, myAccountId) =>
+    request(`${issuePath(issueKey)}/comment`, { method: "POST", body: { body } }).pipe(
+      Effect.flatMap((raw) => readComment(raw, myAccountId)),
+    );
+
+  const updateComment: JiraClient["updateComment"] = (issueKey, commentId, body, myAccountId) =>
+    request(commentPath(issueKey, commentId), { method: "PUT", body: { body } }).pipe(
+      Effect.flatMap((raw) => readComment(raw, myAccountId)),
+    );
+
+  const deleteComment: JiraClient["deleteComment"] = (issueKey, commentId) =>
+    request(commentPath(issueKey, commentId), { method: "DELETE" }).pipe(Effect.asVoid);
+
   const myself: JiraClient["myself"] = () =>
     request("/rest/api/3/myself").pipe(
       Effect.map((body) => {
@@ -530,5 +656,22 @@ export function makeJiraClient(
       }),
     );
 
-  return { myself, listProjects, search, getIssue, listTransitions, transition };
+  return {
+    myself,
+    listProjects,
+    listProjectStatuses,
+    search,
+    getIssue,
+    getIssueDescription,
+    listTransitions,
+    transition,
+    searchAssignableUsers,
+    assign,
+    editIssue,
+    listComments,
+    getCommentBody,
+    addComment,
+    updateComment,
+    deleteComment,
+  };
 }

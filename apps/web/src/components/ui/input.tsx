@@ -17,6 +17,10 @@ type InputProps = Omit<ComponentPropsWithoutRef<typeof InputPrimitive>, "size"> 
   variant?: "default" | "soft";
   // "capsule" rounds the field into a pill, to sit beside capsule button groups.
   shape?: "default" | "capsule";
+  // Where keyboard focus is drawn. "input" (default) rings the inner field. "control" draws it on
+  // the bordered wrapper instead, so the ring takes the wrapper's own radius (a capsule stays one
+  // pill) rather than an inset shape inside the border. Search fields use "control".
+  focusRing?: "input" | "control";
   unstyled?: boolean;
   nativeInput?: boolean;
 };
@@ -63,6 +67,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
     size: sizeProp,
     variant: variantProp,
     shape: shapeProp,
+    focusRing: focusRingProp,
     unstyled: unstyledProp,
     nativeInput: nativeInputProp,
     style,
@@ -75,10 +80,12 @@ const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   const shape = shapeProp ?? "default";
   const unstyled = unstyledProp ?? false;
   const nativeInput = nativeInputProp ?? false;
+  const ringOnControl = !unstyled && focusRingProp === "control";
   const inputClassName = cn(
     "font-system-ui h-full w-full min-w-0 rounded-[inherit] border-0 bg-transparent px-3 py-1.5 text-ui leading-normal outline-none placeholder:text-[var(--color-text-foreground-tertiary)] [transition:background-color_5000000s_ease-in-out_0s] sm:text-ui",
     // The ring sits on the field itself: the wrapper's border tint alone reads under 3:1.
     !unstyled &&
+      !ringOnControl &&
       "focus-visible:ring-2 focus-visible:ring-[color:var(--color-border-focus)] focus-visible:ring-inset",
     size === "xs" && "px-2 py-0.5 text-ui-sm sm:text-ui-sm",
     size === "sm" && "px-2.5 py-1 text-ui-sm sm:text-ui-sm",
@@ -98,6 +105,10 @@ const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
       `${capsule ? "" : GLASS_RAISED_SURFACE_CLASS_NAME} ${INPUT_CONTROL_BASE_CLASS_NAME}`,
     typeof size === "string" && INPUT_CONTROL_SIZE_CLASS_NAMES[size],
     variant === "soft" && SOFT_SURFACE_FILL_CLASS_NAME,
+    // Border plus a 1px outer ring in the focus colour: one 2px accent edge on the wrapper's own
+    // radius, replacing the inner field's inset ring (contrast stays above 3:1).
+    ringOnControl &&
+      "has-focus-visible:border-[color:var(--color-border-focus)] has-focus-visible:ring-1 has-focus-visible:ring-[color:var(--color-border-focus)]",
     className,
     // Last, so a caller's own radius or fill (the browser chrome's rounded-lg) cannot square the
     // capsule off or tint it differently from the button groups beside it. It skips the raised

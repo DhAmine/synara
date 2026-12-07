@@ -23,11 +23,13 @@ export function JiraIssueRow({
   selected,
   showAssignee,
   onSelect,
+  onContextMenu,
 }: {
   issue: JiraIssueSummary;
   selected: boolean;
   showAssignee: boolean;
   onSelect: (issue: JiraIssueSummary) => void;
+  onContextMenu?: (issue: JiraIssueSummary, event: React.MouseEvent) => void;
 }) {
   const { formatLocale } = useTranslation();
 
@@ -39,6 +41,7 @@ export function JiraIssueRow({
       aria-current={selected ? "true" : undefined}
       title={`${issue.key} ${issue.summary}`}
       onClick={() => onSelect(issue)}
+      onContextMenu={onContextMenu ? (event) => onContextMenu(issue, event) : undefined}
       className={cn(
         "flex w-full min-w-0 flex-col gap-1 rounded-lg py-2 pr-2 pl-3 text-left transition-colors",
         "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",

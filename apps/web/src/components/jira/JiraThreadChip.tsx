@@ -73,7 +73,7 @@ export function JiraThreadChip({ threadId }: { threadId: ThreadId }) {
         title={`${link.issueKey}: ${title}`}
         className={cn(CHAT_SURFACE_CHIP_CLASS_NAME, "inline-flex max-w-64 items-center")}
       >
-        <JiraMark className="size-3.5 shrink-0" />
+        <JiraMark className="size-3.5 shrink-0" strokeWidth={2} />
         <span className="shrink-0 font-medium text-[var(--color-text-foreground)]">
           {link.issueKey}
         </span>

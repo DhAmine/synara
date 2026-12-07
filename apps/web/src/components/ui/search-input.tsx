@@ -10,12 +10,22 @@ import { cn } from "~/lib/utils";
 import { Input, type InputProps } from "./input";
 
 export const SearchInput = forwardRef<HTMLInputElement, InputProps>(function SearchInput(
-  { className, type: typeProp, size: sizeProp, variant: variantProp, shape, ...props },
+  {
+    className,
+    type: typeProp,
+    size: sizeProp,
+    variant: variantProp,
+    shape,
+    focusRing: focusRingProp,
+    ...props
+  },
   ref,
 ) {
   const type = typeProp ?? "text";
   const size = sizeProp ?? "sm";
   const variant = variantProp ?? "soft";
+  // The ring follows the field's own outline (a pill for capsules), not an inset inner shape.
+  const focusRing = focusRingProp ?? "control";
   return (
     <div className="relative w-full">
       <Input
@@ -23,6 +33,7 @@ export const SearchInput = forwardRef<HTMLInputElement, InputProps>(function Sea
         type={type}
         size={size}
         variant={variant}
+        focusRing={focusRing}
         {...(shape ? { shape } : {})}
         className={cn(
           shape === "capsule" ? "[&>[data-slot=input]]:pl-9" : "[&>[data-slot=input]]:pl-8",

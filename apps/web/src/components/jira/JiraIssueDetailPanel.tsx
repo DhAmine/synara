@@ -1,8 +1,9 @@
 // FILE: JiraIssueDetailPanel.tsx
 // Purpose: The Jira panel's detail pane, in the code review detail's page shell: a top bar
 //          (copy link, open in Jira, Start thread with a project picker), a header whose
-//          status pill opens the issue's transitions, the plain-text description, and an info
-//          column (assignee, reporter, priority, type, project, dates).
+//          status pill opens the issue's transitions and whose title edits in place, the
+//          description (rendered markdown, edited as markdown), the comments, and an info
+//          column (assignee picker, reporter, priority, type, project, dates).
 // Layer: Jira presentation
 // Exports: JiraIssueDetailPanel, JiraStatusMenuItems
 
@@ -19,11 +20,9 @@ import {
   GitHubItemPageBody,
 } from "~/components/pullRequest/GitHubItemPageLayout";
 import { copyPullRequestLink } from "~/components/pullRequest/PullRequestConfirmActionDialog";
+import { PullRequestMarkdown } from "~/components/pullRequest/PullRequestMarkdown";
 import { PullRequestMetaLine } from "~/components/pullRequest/PullRequestMetaLine";
-import {
-  PR_BODY_TEXT_CLASS_NAME,
-  PR_META_TEXT_CLASS_NAME,
-} from "~/components/pullRequest/pullRequestText";
+import { PR_META_TEXT_CLASS_NAME } from "~/components/pullRequest/pullRequestText";
 import { PullRequestWarningNote } from "~/components/pullRequest/PullRequestWarningNote";
 import { ProjectMenuPicker, type ProjectMenuPickerOption } from "~/components/ProjectMenuPicker";
 import { Button } from "~/components/ui/button";
@@ -42,10 +41,12 @@ import {
   LayersIcon,
   LinkIcon,
   LoaderIcon,
+  PencilIcon,
   UserIcon,
   UsersIcon,
 } from "~/lib/icons";
 import {
+  jiraErrorDescription,
   jiraIssueQueryOptions,
   jiraQueryKeys,
   jiraTransitionsQueryOptions,
@@ -54,9 +55,13 @@ import { openExternalLink } from "~/lib/linkChips";
 import { formatRelativeTimeAgo } from "~/lib/relativeTime";
 import { cn } from "~/lib/utils";
 import { ensureNativeApi } from "~/nativeApi";
-import { JiraPriorityLabel, jiraStatusPillClassName } from "./JiraIssueBits";
+import { JiraAssigneePicker } from "./JiraAssigneePicker";
+import { JiraComments } from "./JiraComments";
+import { JiraPriorityLabel, JiraUserAvatar, jiraStatusPillClassName } from "./JiraIssueBits";
 import { JiraErrorState } from "./JiraErrorState";
+import { JiraMarkdownEditor } from "./JiraMarkdownEditor";
 import { jiraStatusToneClassName } from "./jira.logic";
+import { useJiraEditIssueMutation } from "./useJiraMutations";
 import { useStartJiraThread } from "./useStartJiraThread";
 
 /**
@@ -120,9 +125,180 @@ export function useJiraTransitionMutation() {
       toastManager.add({
         type: "error",
         title: "Could not change the status",
-        description: error instanceof Error ? error.message : "Jira refused the transition.",
+        description: jiraErrorDescription(error, "Jira refused the transition."),
       }),
   });
+}
+
+// Large heading: one of the two places a fixed size is allowed; the editor keeps its metrics.
+const TITLE_CLASS_NAME = "text-[1.75rem] leading-tight font-semibold tracking-tight";
+
+/** The summary as the page title; click (or the pencil) to edit, Enter saves, Esc cancels. */
+function JiraIssueTitle({ issue }: { issue: JiraIssueDetail }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const editMutation = useJiraEditIssueMutation();
+  const cancel = () => {
+    setDraft(null);
+    setError(null);
+  };
+  const save = () => {
+    if (draft === null || editMutation.isPending) return;
+    const summary = draft.trim();
+    if (summary.length === 0) {
+      setError("The title cannot be empty.");
+      return;
+    }
+    if (summary === issue.summary) {
+      cancel();
+      return;
+    }
+    setError(null);
+    editMutation.mutate(
+      { issueKey: issue.key, summary },
+      {
+        onSuccess: cancel,
+        onError: (cause) => setError(jiraErrorDescription(cause, "Jira did not save the title.")),
+      },
+    );
+  };
+
+  if (draft === null) {
+    return (
+      <div className="group/title mt-3 flex min-w-0 items-start gap-1">
+        <h1
+          className={cn(TITLE_CLASS_NAME, "m-0 min-w-0 cursor-text break-words")}
+          onClick={() => setDraft(issue.summary)}
+        >
+          {issue.summary || issue.key}
+        </h1>
+        <IconButton
+          variant="ghost"
+          size="icon-sm"
+          label="Edit title"
+          tooltip="Edit title"
+          className="mt-1 shrink-0 opacity-0 group-hover/title:opacity-100 focus-visible:opacity-100"
+          onClick={() => setDraft(issue.summary)}
+        >
+          <PencilIcon className="size-4" />
+        </IconButton>
+      </div>
+    );
+  }
+  return (
+    <div className="mt-3 flex flex-col gap-1.5">
+      <input
+        aria-label="Issue title"
+        value={draft}
+        disabled={editMutation.isPending}
+        autoFocus
+        maxLength={255}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => {
+          // Leaving an untouched field closes it; a changed one waits for Enter or Esc.
+          if (draft.trim() === issue.summary) cancel();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            save();
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            cancel();
+          }
+        }}
+        className={cn(
+          TITLE_CLASS_NAME,
+          "font-system-ui w-full rounded-md bg-transparent px-1 -mx-1 outline-none ring-1 ring-ring disabled:opacity-60",
+        )}
+      />
+      <p
+        className={cn(
+          PR_META_TEXT_CLASS_NAME,
+          "m-0",
+          error ? "text-destructive" : "text-muted-foreground",
+        )}
+      >
+        {error ?? (editMutation.isPending ? "Saving…" : "Enter to save · Esc to cancel")}
+      </p>
+    </div>
+  );
+}
+
+/** The text an edit started from: saved with it so the server can spot a newer Jira version. */
+interface JiraEditBase {
+  readonly markdown: string;
+  readonly fingerprint: string;
+  readonly hasRichContent: boolean;
+}
+
+function JiraIssueDescription({ issue }: { issue: JiraIssueDetail }) {
+  // Snapshot at open: a refetch while editing must not swap the base under the draft, or a
+  // newer Jira description would pass the stale check and be overwritten.
+  const [editBase, setEditBase] = useState<JiraEditBase | null>(null);
+  const editing = editBase !== null;
+  const startEditing = () =>
+    setEditBase({
+      markdown: issue.descriptionMarkdown,
+      fingerprint: issue.descriptionFingerprint,
+      hasRichContent: issue.descriptionHasRichContent,
+    });
+  const editMutation = useJiraEditIssueMutation();
+  return (
+    <section aria-label="Description" className="flex flex-col gap-2">
+      <div className="flex h-6 items-center justify-between gap-2">
+        <h2 className={cn(PR_META_TEXT_CLASS_NAME, "m-0 font-normal text-muted-foreground")}>
+          Description
+        </h2>
+        {editing ? null : (
+          <IconButton
+            variant="ghost"
+            size="icon-sm"
+            label="Edit description"
+            tooltip="Edit description"
+            onClick={startEditing}
+          >
+            <PencilIcon className="size-4" />
+          </IconButton>
+        )}
+      </div>
+      {editBase ? (
+        <JiraMarkdownEditor
+          label="Description"
+          placeholder="Describe the issue (markdown)"
+          initialMarkdown={editBase.markdown}
+          hasRichContent={editBase.hasRichContent}
+          onCancel={() => setEditBase(null)}
+          onSave={(markdown) =>
+            editMutation
+              .mutateAsync({
+                issueKey: issue.key,
+                description: { markdown, baseFingerprint: editBase.fingerprint },
+              })
+              .then(() => setEditBase(null))
+          }
+        />
+      ) : issue.descriptionDisplayMarkdown.trim() ? (
+        <PullRequestMarkdown
+          text={issue.descriptionDisplayMarkdown}
+          fallback="_No description._"
+          cwd=""
+        />
+      ) : (
+        <button
+          type="button"
+          className={cn(
+            PR_META_TEXT_CLASS_NAME,
+            "m-0 cursor-text p-0 text-left text-muted-foreground",
+          )}
+          onClick={startEditing}
+        >
+          No description. Add one…
+        </button>
+      )}
+    </section>
+  );
 }
 
 function JiraIssueHeader({ issue }: { issue: JiraIssueDetail }) {
@@ -165,10 +341,7 @@ function JiraIssueHeader({ issue }: { issue: JiraIssueDetail }) {
           {issue.key}
         </span>
       </div>
-      {/* Large heading: one of the two places a fixed size is allowed. */}
-      <h1 className="mt-3 text-[1.75rem] leading-tight font-semibold tracking-tight break-words">
-        {issue.summary || issue.key}
-      </h1>
+      <JiraIssueTitle issue={issue} />
       <PullRequestMetaLine
         className={cn(PR_META_TEXT_CLASS_NAME, "mt-3 flex-wrap text-muted-foreground")}
       >
@@ -186,7 +359,15 @@ function JiraIssueHeader({ issue }: { issue: JiraIssueDetail }) {
   );
 }
 
-function JiraIssueInfo({ issue, variant }: { issue: JiraIssueDetail; variant: "column" | "rows" }) {
+function JiraIssueInfo({
+  issue,
+  variant,
+  assigneePicker,
+}: {
+  issue: JiraIssueDetail;
+  variant: "column" | "rows";
+  assigneePicker: { openRequested: boolean; onClosed: () => void };
+}) {
   const { formatLocale } = useTranslation();
   const dateLabel = (iso: string | null) =>
     iso
@@ -198,9 +379,27 @@ function JiraIssueInfo({ issue, variant }: { issue: JiraIssueDetail; variant: "c
       data-info-variant={variant}
     >
       <InfoSection variant={variant} label="Assignee" icon={<UsersIcon className="size-4" />}>
-        <span className={issue.assigneeName ? undefined : "text-muted-foreground"}>
-          {issue.assigneeName ?? "Unassigned"}
-        </span>
+        <JiraAssigneePicker
+          issueKey={issue.key}
+          assignee={issue.assignee}
+          openRequested={assigneePicker.openRequested}
+          onClosed={assigneePicker.onClosed}
+          trigger={
+            <button
+              type="button"
+              aria-label={`Assignee: ${issue.assignee?.displayName ?? "Unassigned"}. Change assignee`}
+              className="-mx-1 flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            />
+          }
+        >
+          <JiraUserAvatar user={issue.assignee} size="sm" />
+          <span
+            className={cn("min-w-0 truncate", issue.assignee ? undefined : "text-muted-foreground")}
+          >
+            {issue.assignee?.displayName ?? issue.assigneeName ?? "Unassigned"}
+          </span>
+          <ChevronDownIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+        </JiraAssigneePicker>
       </InfoSection>
       <InfoSection variant={variant} label="Reporter" icon={<UserIcon className="size-4" />}>
         <span className={issue.reporterName ? undefined : "text-muted-foreground"}>
@@ -294,12 +493,17 @@ export function JiraIssueDetailPanel({
   projectOptions,
   onBack,
   onOpenSettings,
+  openAssigneePicker = false,
+  onAssigneePickerClosed,
 }: {
   issueKey: string;
   projectOptions: ReadonlyArray<ProjectMenuPickerOption>;
   /** Narrow windows show the detail in place of the list; this returns to it. */
   onBack?: (() => void) | undefined;
   onOpenSettings: () => void;
+  /** A row's "Change assignee…" opens the picker once the issue has loaded. */
+  openAssigneePicker?: boolean;
+  onAssigneePickerClosed?: () => void;
 }) {
   const detailQuery = useQuery(jiraIssueQueryOptions(issueKey));
   const issue = detailQuery.data;
@@ -368,27 +572,21 @@ export function JiraIssueDetailPanel({
       ) : issue ? (
         <GitHubItemPageBody
           header={<JiraIssueHeader issue={issue} />}
-          info={(variant) => <JiraIssueInfo issue={issue} variant={variant} />}
+          info={(variant) => (
+            <JiraIssueInfo
+              issue={issue}
+              variant={variant}
+              assigneePicker={{
+                openRequested: openAssigneePicker,
+                onClosed: () => onAssigneePickerClosed?.(),
+              }}
+            />
+          )}
         >
-          <section aria-label="Description" className="flex flex-col gap-2">
-            <h2 className={cn(PR_META_TEXT_CLASS_NAME, "m-0 font-normal text-muted-foreground")}>
-              Description
-            </h2>
-            {issue.descriptionText ? (
-              <p
-                className={cn(
-                  PR_BODY_TEXT_CLASS_NAME,
-                  "m-0 whitespace-pre-wrap break-words leading-relaxed text-foreground",
-                )}
-              >
-                {issue.descriptionText}
-              </p>
-            ) : (
-              <p className={cn(PR_META_TEXT_CLASS_NAME, "m-0 text-muted-foreground")}>
-                No description.
-              </p>
-            )}
-          </section>
+          <div className="flex flex-col gap-8">
+            <JiraIssueDescription issue={issue} />
+            <JiraComments issueKey={issue.key} />
+          </div>
         </GitHubItemPageBody>
       ) : null}
     </GitHubItemDetailPage>

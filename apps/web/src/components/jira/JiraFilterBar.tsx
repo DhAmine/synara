@@ -1,7 +1,8 @@
 // FILE: JiraFilterBar.tsx
 // Purpose: The head of the Jira list, built like the code review list's: the panel title with
 //          one Filter menu (status category or name, project) and a "…" menu (refresh, Jira
-//          settings), the search field, the Assigned to me / Everyone tabs, and, only while
+//          settings), the search field, the Assigned to me / Everyone tabs with the Current
+//          sprint toggle, and, only while
 //          something is filtered, removable chips naming each filter. Controlled.
 // Layer: Jira presentation
 // Exports: JiraFilterBar
@@ -88,8 +89,47 @@ function ScopeTabs({ mine, onChange }: { mine: boolean; onChange: (mine: boolean
   );
 }
 
+/**
+ * "Current sprint", a toggle in the tabs' style beside them (it narrows either scope). Jira
+ * sites or projects without sprints answer the clause with an error; the server then drops
+ * it, and the toggle shows as unavailable with the reason instead of an error state.
+ */
+function CurrentSprintToggle({
+  on,
+  unavailable,
+  onChange,
+}: {
+  on: boolean;
+  unavailable: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  const active = on && !unavailable;
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      disabled={unavailable}
+      title={unavailable ? "No sprints in this project/site" : "Only issues in an open sprint"}
+      className={cn(
+        "flex h-5 items-center gap-1 rounded-md px-1.5 text-ui-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+        FOCUS_RING_CLASS_NAME,
+        COARSE_HIT_AREA_TALL_CLASS_NAME,
+        active
+          ? CHAT_SURFACE_CONTROL_ACTIVE_CLASS_NAME
+          : cn(CHAT_SURFACE_CONTROL_IDLE_TEXT_CLASS_NAME, CHAT_SURFACE_CONTROL_HOVER_CLASS_NAME),
+      )}
+      onClick={() => onChange(!on)}
+    >
+      Current sprint
+    </button>
+  );
+}
+
 export function JiraFilterBar({
   mine,
+  currentSprint,
+  sprintUnavailable,
+  onCurrentSprintChange,
   projectKey,
   status,
   query,
@@ -106,6 +146,11 @@ export function JiraFilterBar({
   onOpenSettings,
 }: {
   mine: boolean;
+  /** The persisted "Current sprint" toggle. */
+  currentSprint: boolean;
+  /** Jira refused the sprint clause for this search (no sprints on the site or project). */
+  sprintUnavailable: boolean;
+  onCurrentSprintChange: (on: boolean) => void;
   projectKey: string | null;
   /** `category:<…>` or `name:<…>`, or null for any status. */
   status: string | null;
@@ -264,7 +309,15 @@ export function JiraFilterBar({
           onChange={(event) => onQueryChange(event.target.value)}
         />
         <div className="flex items-center justify-between gap-2">
-          <ScopeTabs mine={mine} onChange={onMineChange} />
+          <div className="flex min-w-0 flex-wrap items-center gap-0.5">
+            <ScopeTabs mine={mine} onChange={onMineChange} />
+            <span aria-hidden className="mx-0.5 h-3 w-px bg-[var(--app-surface-divider)]" />
+            <CurrentSprintToggle
+              on={currentSprint}
+              unavailable={sprintUnavailable}
+              onChange={onCurrentSprintChange}
+            />
+          </div>
           {issueCount !== null ? (
             <span className="shrink-0 text-ui-xs tabular-nums text-muted-foreground">
               {issueCount === 1 ? "1 issue" : `${issueCount} issues`}

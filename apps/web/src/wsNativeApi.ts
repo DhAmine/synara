@@ -784,6 +784,16 @@ export function createWsNativeApi(): NativeApi {
       getThreadLink: (input) => executionRequest(WS_METHODS.jiraGetThreadLink, input),
       linkThread: (input) => executionRequest(WS_METHODS.jiraLinkThread, input),
       unlinkThread: (input) => executionRequest(WS_METHODS.jiraUnlinkThread, input),
+      getMyself: () => executionRequest(WS_METHODS.jiraGetMyself, {}),
+      listProjectStatuses: (input) => executionRequest(WS_METHODS.jiraListProjectStatuses, input),
+      searchAssignableUsers: (input) =>
+        executionRequest(WS_METHODS.jiraSearchAssignableUsers, input),
+      assignIssue: (input) => executionRequest(WS_METHODS.jiraAssignIssue, input),
+      editIssue: (input) => executionRequest(WS_METHODS.jiraEditIssue, input),
+      listComments: (input) => executionRequest(WS_METHODS.jiraListComments, input),
+      addComment: (input) => executionRequest(WS_METHODS.jiraAddComment, input),
+      updateComment: (input) => executionRequest(WS_METHODS.jiraUpdateComment, input),
+      deleteComment: (input) => executionRequest(WS_METHODS.jiraDeleteComment, input),
     },
     githubInbox: {
       list: (input) => executionRequest(WS_METHODS.githubInboxList, input),

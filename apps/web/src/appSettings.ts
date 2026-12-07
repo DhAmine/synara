@@ -200,6 +200,8 @@ const RailOrderableItemIdList = persistedKnownIdList(RAIL_ORDERABLE_ITEM_IDS);
 export const TasksViewMode = Schema.Literals(["list", "kanban"]);
 export type TasksViewMode = typeof TasksViewMode.Type;
 export const DEFAULT_TASKS_VIEW_MODE: TasksViewMode = "list";
+export const JiraViewMode = Schema.Literals(["list", "board"]);
+export type JiraViewMode = typeof JiraViewMode.Type;
 
 export type SidebarThreadSortOrder = typeof SidebarThreadSortOrder.Type;
 export const DEFAULT_SIDEBAR_THREAD_SORT_ORDER: SidebarThreadSortOrder = "updated_at";
@@ -479,6 +481,10 @@ export const AppSettingsSchema = Schema.Struct({
   // The view the Tasks entry opens, last picked in its List/Kanban switch.
   // Stable never reads it (Kanban is its only view).
   tasksViewMode: TasksViewMode.pipe(withDefaults(() => DEFAULT_TASKS_VIEW_MODE)),
+  // Local-only Jira panel preferences: the List/Board switch in its header and the
+  // "Current sprint" filter chip. Both apply to the list and the board.
+  jiraViewMode: JiraViewMode.pipe(withDefaults(() => "list" as const satisfies JiraViewMode)),
+  jiraCurrentSprint: Schema.Boolean.pipe(withDefaults(() => false)),
   // Rail shortcuts the user added from the rail's "…" menu, in rail order:
   // "space:<id>" (the Void key for unfiled) or "project:<id>" (see appRail.logic).
   railShortcuts: Schema.Array(Schema.String.check(Schema.isMaxLength(512))).pipe(

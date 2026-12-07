@@ -1,24 +1,76 @@
 // FILE: JiraIssueBits.tsx
 // Purpose: The small Jira pieces every Jira surface shares: the status pill (the code review
 //          header's state pill shape and tint, in the status category's color), the priority
-//          glyph with its name, and the Jira mark.
+//          glyph with its name, the user avatar, and the Jira mark.
 // Layer: Jira presentation
-// Exports: JiraStatusPill, JiraPriorityLabel, JiraMark
+// Exports: JiraStatusPill, JiraPriorityLabel, JiraMark, JiraUserAvatar
 
-import type { JiraStatusCategory } from "@synara/contracts";
-import { SiJira } from "react-icons/si";
+import type { JiraStatusCategory, JiraUser, PullRequestActor } from "@synara/contracts";
 
+import { PullRequestAvatar } from "~/components/pullRequest/PullRequestAvatar";
 import {
   PR_FINE_TEXT_CLASS_NAME,
   PR_META_TEXT_CLASS_NAME,
 } from "~/components/pullRequest/pullRequestText";
-import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, ChevronUpIcon, MinusIcon } from "~/lib/icons";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  JiraIcon,
+  MinusIcon,
+  UserIcon,
+} from "~/lib/icons";
 import { cn } from "~/lib/utils";
 import { jiraPriorityRank, jiraStatusToneClassName } from "./jira.logic";
 
-/** Jira's mark in the current ink, for rail, settings and empty states. */
-export function JiraMark({ className }: { className?: string }) {
-  return <SiJira aria-hidden className={className} />;
+/**
+ * Jira's mark in the current ink, for rail, sidebar, settings and empty states: the stroke
+ * `JiraIcon`, drawn on the Hugeicons grid so it matches its rail and sidebar neighbours.
+ */
+export const JiraMark = JiraIcon;
+
+/** A Jira user as the shared avatar's actor; no profile link, so the tooltip shows the name. */
+function jiraAvatarActor(user: JiraUser): PullRequestActor {
+  return {
+    login: user.displayName || user.accountId,
+    name: user.displayName,
+    avatarUrl: user.avatarUrl,
+    url: null,
+  };
+}
+
+/** The user's Jira avatar, or their initial when Jira has none; `null` reads as unassigned. */
+export function JiraUserAvatar({
+  user,
+  size = "md",
+  className,
+}: {
+  user: JiraUser | null;
+  size?: "sm" | "md" | "lg";
+  className?: string;
+}) {
+  if (!user) {
+    return (
+      <span
+        aria-hidden
+        className={cn(
+          size === "lg" ? "size-7" : size === "md" ? "size-5" : "size-4",
+          "flex shrink-0 items-center justify-center rounded-full border border-dashed border-border text-muted-foreground",
+          className,
+        )}
+      >
+        <UserIcon className={size === "lg" ? "size-3.5" : "size-3"} />
+      </span>
+    );
+  }
+  return (
+    <PullRequestAvatar
+      actor={jiraAvatarActor(user)}
+      size={size}
+      {...(className ? { className } : {})}
+    />
+  );
 }
 
 /** The pill's chrome, for a pill that is itself a menu trigger (the detail header's). */

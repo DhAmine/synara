@@ -1,6 +1,17 @@
 import type {
+  JiraAddCommentInput,
+  JiraAssignableUsersInput,
+  JiraAssignIssueInput,
+  JiraComment,
+  JiraCommentsInput,
+  JiraCommentsPage,
   JiraConfigStatus,
+  JiraDeleteCommentInput,
+  JiraEditIssueInput,
   JiraIssueDetail,
+  JiraProjectStatus,
+  JiraUpdateCommentInput,
+  JiraUser,
   JiraLinkThreadInput,
   JiraProject,
   JiraSaveConfigInput,
@@ -39,6 +50,27 @@ export interface JiraServiceShape {
   readonly transitionIssue: (
     input: JiraTransitionInput,
   ) => Effect.Effect<JiraIssueDetail, JiraError>;
+  /** The token's own account; cached per site and email until the settings change. */
+  readonly getMyself: () => Effect.Effect<JiraTestConnectionResult, JiraError>;
+  readonly listProjectStatuses: (
+    projectKey: string,
+  ) => Effect.Effect<ReadonlyArray<JiraProjectStatus>, JiraError>;
+  readonly searchAssignableUsers: (
+    input: JiraAssignableUsersInput,
+  ) => Effect.Effect<ReadonlyArray<JiraUser>, JiraError>;
+  /** Sets or clears the assignee, then returns the issue as Jira now has it. */
+  readonly assignIssue: (input: JiraAssignIssueInput) => Effect.Effect<JiraIssueDetail, JiraError>;
+  /**
+   * Saves the summary and/or description, then returns the issue. The description is merged
+   * block by block into the ADF Jira holds (see jiraAdf.ts), refused when that ADF changed
+   * since the editor loaded it, and not sent at all when the markdown is unchanged.
+   */
+  readonly editIssue: (input: JiraEditIssueInput) => Effect.Effect<JiraIssueDetail, JiraError>;
+  readonly listComments: (input: JiraCommentsInput) => Effect.Effect<JiraCommentsPage, JiraError>;
+  readonly addComment: (input: JiraAddCommentInput) => Effect.Effect<JiraComment, JiraError>;
+  /** Merged like the description; Jira itself decides whether this account may edit it. */
+  readonly updateComment: (input: JiraUpdateCommentInput) => Effect.Effect<JiraComment, JiraError>;
+  readonly deleteComment: (input: JiraDeleteCommentInput) => Effect.Effect<void, JiraError>;
   readonly getThreadLink: (threadId: ThreadId) => Effect.Effect<JiraThreadLink | null, JiraError>;
   readonly linkThread: (input: JiraLinkThreadInput) => Effect.Effect<JiraThreadLink, JiraError>;
   readonly unlinkThread: (threadId: ThreadId) => Effect.Effect<boolean, JiraError>;

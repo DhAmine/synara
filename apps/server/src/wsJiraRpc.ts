@@ -12,8 +12,16 @@ import {
   JIRA_NETWORK_ERROR_CODE,
   JIRA_NOT_CONFIGURED_ERROR_CODE,
   JIRA_REQUEST_ERROR_CODE,
+  type JiraAddCommentInput,
+  type JiraAssignableUsersInput,
+  type JiraAssignIssueInput,
+  type JiraCommentsInput,
+  type JiraDeleteCommentInput,
+  type JiraEditIssueInput,
   type JiraIssueInput,
   type JiraLinkThreadInput,
+  type JiraProjectInput,
+  type JiraUpdateCommentInput,
   type JiraSaveConfigInput,
   type JiraSearchInput,
   type JiraThreadInput,
@@ -106,6 +114,32 @@ export function makeJiraRpcHandlers({
       ),
     [WS_METHODS.jiraTransitionIssue]: (input: JiraTransitionInput) =>
       run(Effect.void, () => jira.transitionIssue(input), "Failed to change the issue's status"),
+    [WS_METHODS.jiraGetMyself]: () =>
+      run(Effect.void, () => jira.getMyself(), "Failed to read the Jira account"),
+    [WS_METHODS.jiraListProjectStatuses]: (input: JiraProjectInput) =>
+      run(
+        Effect.void,
+        () => jira.listProjectStatuses(input.projectKey),
+        "Failed to load the project's statuses",
+      ),
+    [WS_METHODS.jiraSearchAssignableUsers]: (input: JiraAssignableUsersInput) =>
+      run(Effect.void, () => jira.searchAssignableUsers(input), "Failed to search Jira users"),
+    [WS_METHODS.jiraAssignIssue]: (input: JiraAssignIssueInput) =>
+      run(Effect.void, () => jira.assignIssue(input), "Failed to change the assignee"),
+    [WS_METHODS.jiraEditIssue]: (input: JiraEditIssueInput) =>
+      run(Effect.void, () => jira.editIssue(input), "Failed to save the issue"),
+    [WS_METHODS.jiraListComments]: (input: JiraCommentsInput) =>
+      run(Effect.void, () => jira.listComments(input), "Failed to load the comments"),
+    [WS_METHODS.jiraAddComment]: (input: JiraAddCommentInput) =>
+      run(Effect.void, () => jira.addComment(input), "Failed to post the comment"),
+    [WS_METHODS.jiraUpdateComment]: (input: JiraUpdateCommentInput) =>
+      run(Effect.void, () => jira.updateComment(input), "Failed to save the comment"),
+    [WS_METHODS.jiraDeleteComment]: (input: JiraDeleteCommentInput) =>
+      run(
+        Effect.void,
+        () => jira.deleteComment(input).pipe(Effect.as({ deleted: true })),
+        "Failed to delete the comment",
+      ),
     [WS_METHODS.jiraGetThreadLink]: (input: JiraThreadInput) =>
       run(Effect.void, () => jira.getThreadLink(input.threadId), "Failed to read the Jira link"),
     [WS_METHODS.jiraLinkThread]: (input: JiraLinkThreadInput) =>

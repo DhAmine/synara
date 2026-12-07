@@ -87,7 +87,11 @@ export function statusFilterValue(filter: JiraStatusFilter): string {
   return `${filter.kind}:${filter.value}`;
 }
 
-export function jiraSearchInputFrom(search: JiraPanelSearch): JiraSearchInput {
+/** The RPC input; `currentSprint` is the persisted chip, not a URL parameter. */
+export function jiraSearchInputFrom(
+  search: JiraPanelSearch,
+  options: { readonly currentSprint?: boolean } = {},
+): JiraSearchInput {
   const status = search.status ? parseStatusFilter(search.status) : null;
   const text = search.q?.trim();
   return {
@@ -95,6 +99,7 @@ export function jiraSearchInputFrom(search: JiraPanelSearch): JiraSearchInput {
     ...(search.project ? { projectKey: search.project } : {}),
     ...(status ? { status } : {}),
     ...(text ? { text } : {}),
+    ...(options.currentSprint ? { currentSprint: true } : {}),
   };
 }
 

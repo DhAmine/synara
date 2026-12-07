@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { boundedTrimmedNonEmptyString, IsoDateTime, ThreadId } from "./baseSchemas";
+import { boundedTrimmedNonEmptyString, IsoDateTime, NonNegativeInt, ThreadId } from "./baseSchemas";
 
 // Jira Cloud: the server holds the site, email and API token and talks to Jira's REST API;
 // the renderer only ever sees whether a token is stored, never the token itself.
@@ -31,6 +31,14 @@ export type JiraProjectKey = typeof JiraProjectKey.Type;
 /** Jira's fixed status categories; `unknown` covers anything else it may send. */
 export const JiraStatusCategory = Schema.Literals(["new", "indeterminate", "done", "unknown"]);
 export type JiraStatusCategory = typeof JiraStatusCategory.Type;
+
+/** A Jira account as the panel shows it; `avatarUrl` is Jira's 48px avatar when it sends one. */
+export const JiraUser = Schema.Struct({
+  accountId: Schema.String,
+  displayName: Schema.String,
+  avatarUrl: Schema.NullOr(Schema.String),
+});
+export type JiraUser = typeof JiraUser.Type;
 
 export const JiraConfigStatus = Schema.Struct({
   configured: Schema.Boolean,
@@ -77,6 +85,8 @@ export const JiraSearchInput = Schema.Struct({
   projectKey: Schema.optional(JiraProjectKey),
   status: Schema.optional(JiraStatusFilter),
   text: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
+  /** Only issues in an open sprint (`sprint in openSprints()`). */
+  currentSprint: Schema.optional(Schema.Boolean),
 });
 export type JiraSearchInput = typeof JiraSearchInput.Type;
 
@@ -84,10 +94,13 @@ export const JiraIssueSummary = Schema.Struct({
   key: Schema.String,
   summary: Schema.String,
   statusName: Schema.String,
+  /** Jira's status id; board columns and transitions match on it. */
+  statusId: Schema.NullOr(Schema.String),
   statusCategory: JiraStatusCategory,
   priorityName: Schema.NullOr(Schema.String),
   issueTypeName: Schema.NullOr(Schema.String),
   assigneeName: Schema.NullOr(Schema.String),
+  assignee: Schema.NullOr(JiraUser),
   projectKey: Schema.NullOr(Schema.String),
   updatedAt: Schema.NullOr(IsoDateTime),
   /** `https://<site>/browse/<KEY>`. */
@@ -99,6 +112,11 @@ export const JiraSearchResult = Schema.Struct({
   issues: Schema.Array(JiraIssueSummary),
   /** More issues match than were returned. */
   truncated: Schema.Boolean,
+  /**
+   * The current-sprint filter was asked for but the site or project has no sprints (no Jira
+   * Software, or a kanban-only project), so the search ran without it.
+   */
+  sprintUnavailable: Schema.Boolean,
 });
 export type JiraSearchResult = typeof JiraSearchResult.Type;
 
@@ -111,6 +129,14 @@ export const JiraIssueDetail = Schema.Struct({
   createdAt: Schema.NullOr(IsoDateTime),
   /** The description, converted from Atlassian Document Format to plain text. */
   descriptionText: Schema.String,
+  /** The description for the editor; unsupported blocks are `<!-- jira:block:N -->` lines. */
+  descriptionMarkdown: Schema.String,
+  /** The description for reading: tables as tables, other rich blocks as their text. */
+  descriptionDisplayMarkdown: Schema.String,
+  /** Hash of the description's ADF the markdown came from; a save sends it back. */
+  descriptionFingerprint: Schema.String,
+  /** The description holds content the editor only shows as text or placeholder lines. */
+  descriptionHasRichContent: Schema.Boolean,
 });
 export type JiraIssueDetail = typeof JiraIssueDetail.Type;
 
@@ -118,6 +144,7 @@ export const JiraTransition = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   toStatusName: Schema.String,
+  toStatusId: Schema.NullOr(Schema.String),
   toStatusCategory: JiraStatusCategory,
 });
 export type JiraTransition = typeof JiraTransition.Type;
@@ -127,6 +154,100 @@ export const JiraTransitionInput = Schema.Struct({
   transitionId: Schema.String.check(Schema.isPattern(/^\d+$/u), Schema.isMaxLength(32)),
 });
 export type JiraTransitionInput = typeof JiraTransitionInput.Type;
+
+const JiraCommentId = Schema.String.check(Schema.isPattern(/^\d+$/u), Schema.isMaxLength(32));
+const JiraMarkdown = Schema.String.check(Schema.isMaxLength(32_768));
+const JiraFingerprint = Schema.String.check(Schema.isMaxLength(64));
+
+/** A status a project's workflows use, for the board's columns. */
+export const JiraProjectStatus = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  category: JiraStatusCategory,
+});
+export type JiraProjectStatus = typeof JiraProjectStatus.Type;
+
+export const JiraProjectInput = Schema.Struct({ projectKey: JiraProjectKey });
+export type JiraProjectInput = typeof JiraProjectInput.Type;
+
+export const JiraAssignableUsersInput = Schema.Struct({
+  issueKey: JiraIssueKey,
+  query: Schema.String.check(Schema.isMaxLength(256)),
+});
+export type JiraAssignableUsersInput = typeof JiraAssignableUsersInput.Type;
+
+/** `accountId: null` unassigns. */
+export const JiraAssignIssueInput = Schema.Struct({
+  issueKey: JiraIssueKey,
+  accountId: Schema.NullOr(boundedTrimmedNonEmptyString(128)),
+});
+export type JiraAssignIssueInput = typeof JiraAssignIssueInput.Type;
+
+/** Markdown edited from the server's `*Markdown` and the fingerprint it came with. */
+export const JiraRichTextEdit = Schema.Struct({
+  markdown: JiraMarkdown,
+  baseFingerprint: JiraFingerprint,
+});
+export type JiraRichTextEdit = typeof JiraRichTextEdit.Type;
+
+/** Only the fields present are changed; an unchanged description is not sent to Jira. */
+export const JiraEditIssueInput = Schema.Struct({
+  issueKey: JiraIssueKey,
+  summary: Schema.optional(boundedTrimmedNonEmptyString(255)),
+  description: Schema.optional(JiraRichTextEdit),
+});
+export type JiraEditIssueInput = typeof JiraEditIssueInput.Type;
+
+export const JiraComment = Schema.Struct({
+  id: Schema.String,
+  author: Schema.NullOr(JiraUser),
+  bodyMarkdown: Schema.String,
+  bodyDisplayMarkdown: Schema.String,
+  bodyFingerprint: Schema.String,
+  bodyHasRichContent: Schema.Boolean,
+  createdAt: Schema.NullOr(IsoDateTime),
+  updatedAt: Schema.NullOr(IsoDateTime),
+  /** Written by the account the API token belongs to, so it may be edited or deleted. */
+  mine: Schema.Boolean,
+});
+export type JiraComment = typeof JiraComment.Type;
+
+export const JiraCommentsInput = Schema.Struct({
+  issueKey: JiraIssueKey,
+  startAt: Schema.optional(NonNegativeInt),
+});
+export type JiraCommentsInput = typeof JiraCommentsInput.Type;
+
+/** Newest first. */
+export const JiraCommentsPage = Schema.Struct({
+  comments: Schema.Array(JiraComment),
+  startAt: NonNegativeInt,
+  total: NonNegativeInt,
+  hasMore: Schema.Boolean,
+});
+export type JiraCommentsPage = typeof JiraCommentsPage.Type;
+
+export const JiraAddCommentInput = Schema.Struct({
+  issueKey: JiraIssueKey,
+  markdown: boundedTrimmedNonEmptyString(32_768),
+});
+export type JiraAddCommentInput = typeof JiraAddCommentInput.Type;
+
+export const JiraUpdateCommentInput = Schema.Struct({
+  issueKey: JiraIssueKey,
+  commentId: JiraCommentId,
+  body: JiraRichTextEdit,
+});
+export type JiraUpdateCommentInput = typeof JiraUpdateCommentInput.Type;
+
+export const JiraDeleteCommentInput = Schema.Struct({
+  issueKey: JiraIssueKey,
+  commentId: JiraCommentId,
+});
+export type JiraDeleteCommentInput = typeof JiraDeleteCommentInput.Type;
+
+export const JiraDeleteCommentResult = Schema.Struct({ deleted: Schema.Boolean });
+export type JiraDeleteCommentResult = typeof JiraDeleteCommentResult.Type;
 
 export const JiraThreadLink = Schema.Struct({
   threadId: ThreadId,

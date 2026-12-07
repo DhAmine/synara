@@ -154,6 +154,7 @@ import {
 } from "../appSettings";
 import { useNewChatDefault } from "../hooks/useNewChatDefault";
 import { resolveTasksSurfaceSlot, type SidebarNavItemId } from "../sidebarNavOrdering";
+import { JiraMark } from "./jira/JiraIssueBits";
 import { useTasksSurfaceEnabled } from "../tasksSurface";
 import {
   buildRailItemOrder,
@@ -1603,6 +1604,7 @@ export default function Sidebar() {
   const isOnTasks = workspaceSurfacePath.startsWith("/tasks");
   const isOnAutomations = workspaceSurfacePath.startsWith("/automations");
   const isOnPullRequests = workspaceSurfacePath.startsWith("/pull-requests");
+  const isOnJira = workspaceSurfacePath === "/jira" || workspaceSurfacePath.startsWith("/jira/");
   const isOnCanvas =
     workspaceSurfacePath === "/canvas" || workspaceSurfacePath.startsWith("/canvas/");
   const isOnInbox = workspaceSurfacePath.startsWith("/inbox");
@@ -4949,6 +4951,16 @@ export default function Sidebar() {
           void navigate({ to: "/pull-requests" });
         },
       },
+      jira: {
+        icon: JiraMark,
+        label: t("Jira"),
+        active: isOnJira,
+        badge: null,
+        onClick: () => {
+          // No search: the page reopens on "Assigned to me".
+          void navigate({ to: "/jira" });
+        },
+      },
       automations: {
         icon: ClockIcon,
         label: t("automation:detail_breadcrumb"),
@@ -4966,6 +4978,7 @@ export default function Sidebar() {
       isOnAutomations,
       isOnCanvas,
       isOnInbox,
+      isOnJira,
       isOnKanban,
       isOnPullRequests,
       isOnTasks,
@@ -8075,6 +8088,7 @@ export default function Sidebar() {
     !isOnKanban &&
     !isOnTasks &&
     !isOnPullRequests &&
+    !isOnJira &&
     !isOnAutomations &&
     !isOnInbox &&
     !isOnCanvas;

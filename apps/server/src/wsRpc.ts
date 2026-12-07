@@ -57,6 +57,7 @@ import {
   WsDeviceRpcGroup,
   WsFeatureRpcGroup,
   WsProjectAgentRpcGroup,
+  WsJiraRpcGroup,
   WsRpcError,
   PullRequestsUnavailableError,
   type DeviceEvent,
@@ -298,6 +299,8 @@ import {
 } from "./wsConnectionSessions";
 import { makeAccountRpcHandlers } from "./wsAccountRpc";
 import { makeMcpConnectorRpcHandlers } from "./wsMcpConnectorRpc";
+import { makeJiraRpcHandlers } from "./wsJiraRpc";
+import { JiraService } from "./jira/Services/JiraService";
 import { makeHostsRpcHandlers } from "./wsHostsRpc";
 import {
   RemoteSessionRegistryService,
@@ -358,6 +361,7 @@ const THREAD_DETAIL_SNAPSHOT_BOOTSTRAP_MAX_POLL_MS = 1_000;
 const AdmittedWsFeatureRpcGroup = WsFeatureRpcGroup.merge(WsDeviceRpcGroup)
   .merge(WsComputerRpcGroup)
   .merge(WsProjectAgentRpcGroup)
+  .merge(WsJiraRpcGroup)
   .middleware(WsRequestAdmissionMiddleware);
 
 // Relative subdirectories scaffolded under a freshly created chat container workspace root.
@@ -608,6 +612,7 @@ const makeWsRpcHandlersLayer = () =>
       const fileSystem = yield* FileSystem.FileSystem;
       const externalMcp = yield* ExternalMcpService;
       const mcpConnectors = yield* McpConnectors;
+      const jira = yield* JiraService;
       const git = yield* GitCore;
       const github = yield* GitHubCli;
       const gitManager = yield* GitManager;
@@ -2941,6 +2946,7 @@ const makeWsRpcHandlersLayer = () =>
             "Failed to refresh external MCP pairing",
           ),
         ...mcpConnectorRpcHandlers,
+        ...makeJiraRpcHandlers({ jira, toRpcError: toWsRpcError }),
         [WS_METHODS.serverListWorktrees]: () =>
           rpcEffect(
             pruneManagedWorktrees.pipe(Effect.map((worktrees) => ({ worktrees }))),

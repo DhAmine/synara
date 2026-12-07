@@ -37,6 +37,7 @@ import {
   NotificationsSettingsPanel,
 } from "../components/settings/DesktopSettingsPanels";
 import { ExternalMcpSettingsPanel } from "../components/settings/ExternalMcpSettingsPanel";
+import { JiraSettingsPanel } from "../components/settings/JiraSettingsPanel";
 import {
   KeyboardShortcutsResetButton,
   KeyboardShortcutsSettingsPanel,
@@ -338,6 +339,7 @@ function SettingsRouteView() {
                   active={activeSection === "connections"}
                   billingEnabled={billingEnabled}
                 />
+                <JiraSettingsPanel active={activeSection === "jira"} />
                 <AdvancedSettingsPanel
                   active={activeSection === "advanced"}
                   resetEpoch={resetEpoch}

@@ -15,6 +15,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { JiraMark } from "./jira/JiraIssueBits";
 import { TasksCoachmark } from "./OneTimeCoachmark";
 import type { RailItemId } from "~/appRail.logic";
 import { useEditorRailStore, type EditorRailItem } from "~/editorRailStore";
@@ -93,6 +94,7 @@ type HugeiconRailItemId =
   | "canvas"
   | "inbox"
   | "pullRequests"
+  | "jira"
   | "automations"
   | "tasks"
   | "spaces"
@@ -102,6 +104,7 @@ const RAIL_HUGEICON_GLYPHS: Record<HugeiconRailItemId, AppRailGlyphs> = {
   canvas: sameGlyphs(CanvasIcon),
   inbox: sameGlyphs(InboxIcon),
   pullRequests: sameGlyphs(CodeReviewIcon),
+  jira: sameGlyphs(JiraMark),
   automations: sameGlyphs(ClockIcon),
   tasks: sameGlyphs(TasksIcon),
   spaces: sameGlyphs(FoldersIcon),
@@ -174,6 +177,7 @@ export const APP_RAIL_LABEL_KEYS = {
   kanban: "workspace:view_kanban",
   tasks: "chat:tasks",
   pullRequests: "workspace:codeReview",
+  jira: "Jira",
   automations: "automation:detail_breadcrumb",
   studio: "common:hubs",
   settings: "workspace:toast_settings",

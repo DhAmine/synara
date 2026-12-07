@@ -14,6 +14,7 @@ import {
   type ThreadId,
 } from "@synara/contracts";
 import { isGenericChatThreadTitle } from "@synara/shared/chatThreads";
+import { LEAN_FEATURES } from "@synara/shared/leanFeatures";
 import React, { useEffect, useRef, useState } from "react";
 import type { ThreadPrimarySurface } from "../../types";
 import GitActionsControl from "../GitActionsControl";
@@ -73,6 +74,7 @@ import type { ThreadHandoffTarget } from "~/lib/threadHandoff";
 import type { ProjectAppearance } from "~/lib/projectAppearance";
 import { useTranslation } from "~/i18n";
 import { ProjectSidebarIcon } from "../ProjectSidebarIcon";
+import { JiraThreadChip } from "../jira/JiraThreadChip";
 
 /**
  * Width (px) below which collapsible header controls drop their text labels and
@@ -774,6 +776,7 @@ export function ChatHeader({
         )}
       </div>
       <div className="flex shrink-0 items-center gap-2 [-webkit-app-region:no-drag]">
+        {!minimalChrome && LEAN_FEATURES.jira ? <JiraThreadChip threadId={activeThreadId} /> : null}
         {!minimalChrome && !hideHandoffControls && !environment ? (
           <ProviderUsageMenuControl provider={activeProvider} />
         ) : null}

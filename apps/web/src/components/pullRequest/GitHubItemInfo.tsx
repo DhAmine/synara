@@ -50,7 +50,8 @@ const CHECKS_VISIBLE_LIMIT = 6;
 export type GitHubItemInfoVariant = "column" | "rows";
 type InfoVariant = GitHubItemInfoVariant;
 
-function InfoSection({
+/** One labelled entry of the info column or rows. Also the Jira issue detail's. */
+export function InfoSection({
   variant,
   label,
   icon,

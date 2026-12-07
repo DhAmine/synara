@@ -564,4 +564,23 @@ export const GENERATED_SETTINGS_SEARCH_ROWS: readonly GeneratedSettingsSearchRow
     title: "settings:createConnection",
     description: "settings:theConnectionLasts30DaysAndCanBeRevoked",
   },
+  {
+    target: "setting-jira-site-url",
+    section: "jira",
+    title: "Site URL",
+    description: "Your Jira Cloud address, like https://your-team.atlassian.net.",
+  },
+  {
+    target: "setting-jira-email",
+    section: "jira",
+    title: "Email",
+    description: "The email of the Atlassian account the API token belongs to.",
+  },
+  {
+    target: "setting-jira-api-token",
+    section: "jira",
+    title: "API token",
+    description:
+      "Create one in your Atlassian account under Security → API tokens. It is stored on this computer's server and never shown again.",
+  },
 ];

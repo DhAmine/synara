@@ -281,6 +281,14 @@ import {
   GitHubIssueDetailInput,
 } from "./githubInbox";
 import {
+  JiraIssueInput,
+  JiraLinkThreadInput,
+  JiraSaveConfigInput,
+  JiraSearchInput,
+  JiraThreadInput,
+  JiraTransitionInput,
+} from "./jira";
+import {
   ExternalMcpCreateIntegrationInput,
   ExternalMcpRefreshPairingInput,
   ExternalMcpRevokeIntegrationInput,
@@ -394,6 +402,21 @@ export const WS_METHODS = {
   githubInboxList: "githubInbox.list",
   githubInboxIssueDetail: "githubInbox.issueDetail",
   githubInboxIssueComment: "githubInbox.issueComment",
+
+  // Jira Cloud (credentials stay on the server)
+  jiraGetConfig: "jira.getConfig",
+  jiraSaveConfig: "jira.saveConfig",
+  jiraTestConnection: "jira.testConnection",
+  jiraDisconnect: "jira.disconnect",
+  jiraListProjects: "jira.listProjects",
+  jiraSearch: "jira.search",
+  jiraGetIssue: "jira.getIssue",
+  jiraListTransitions: "jira.listTransitions",
+  jiraTransitionIssue: "jira.transitionIssue",
+  jiraGetThreadLink: "jira.getThreadLink",
+  jiraLinkThread: "jira.linkThread",
+  jiraUnlinkThread: "jira.unlinkThread",
+
   pullRequestsDetail: "pullRequests.detail",
   pullRequestsDiff: "pullRequests.diff",
   pullRequestsAction: "pullRequests.action",
@@ -776,6 +799,20 @@ const WebSocketRequestBody = Schema.Union([
   tagRequestBody(WS_METHODS.githubInboxList, GitHubInboxListInput),
   tagRequestBody(WS_METHODS.githubInboxIssueDetail, GitHubIssueDetailInput),
   tagRequestBody(WS_METHODS.githubInboxIssueComment, GitHubIssueCommentInput),
+
+  // Jira Cloud
+  tagRequestBody(WS_METHODS.jiraGetConfig, Schema.Struct({})),
+  tagRequestBody(WS_METHODS.jiraSaveConfig, JiraSaveConfigInput),
+  tagRequestBody(WS_METHODS.jiraTestConnection, Schema.Struct({})),
+  tagRequestBody(WS_METHODS.jiraDisconnect, Schema.Struct({})),
+  tagRequestBody(WS_METHODS.jiraListProjects, Schema.Struct({})),
+  tagRequestBody(WS_METHODS.jiraSearch, JiraSearchInput),
+  tagRequestBody(WS_METHODS.jiraGetIssue, JiraIssueInput),
+  tagRequestBody(WS_METHODS.jiraListTransitions, JiraIssueInput),
+  tagRequestBody(WS_METHODS.jiraTransitionIssue, JiraTransitionInput),
+  tagRequestBody(WS_METHODS.jiraGetThreadLink, JiraThreadInput),
+  tagRequestBody(WS_METHODS.jiraLinkThread, JiraLinkThreadInput),
+  tagRequestBody(WS_METHODS.jiraUnlinkThread, JiraThreadInput),
 
   // Terminal methods
   tagRequestBody(WS_METHODS.terminalOpen, TerminalOpenInput),

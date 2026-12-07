@@ -16,6 +16,7 @@ import { Route as ChatRemoteRouteImport } from './routes/_chat.remote'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
 import { Route as ChatPluginsRouteImport } from './routes/_chat.plugins'
 import { Route as ChatLinkRouteImport } from './routes/_chat.link'
+import { Route as ChatJiraRouteImport } from './routes/_chat.jira'
 import { Route as ChatInboxRouteImport } from './routes/_chat.inbox'
 import { Route as ChatAutomationsRouteImport } from './routes/_chat.automations'
 import { Route as ChatThreadIdRouteImport } from './routes/_chat.$threadId'
@@ -63,6 +64,11 @@ const ChatPluginsRoute = ChatPluginsRouteImport.update({
 const ChatLinkRoute = ChatLinkRouteImport.update({
   id: '/link',
   path: '/link',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatJiraRoute = ChatJiraRouteImport.update({
+  id: '/jira',
+  path: '/jira',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatInboxRoute = ChatInboxRouteImport.update({
@@ -142,6 +148,7 @@ export interface FileRoutesByFullPath {
   '/$threadId': typeof ChatThreadIdRoute
   '/automations': typeof ChatAutomationsRouteWithChildren
   '/inbox': typeof ChatInboxRoute
+  '/jira': typeof ChatJiraRoute
   '/link': typeof ChatLinkRoute
   '/plugins': typeof ChatPluginsRoute
   '/pull-requests': typeof ChatPullRequestsRouteWithChildren
@@ -162,6 +169,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/$threadId': typeof ChatThreadIdRoute
   '/inbox': typeof ChatInboxRoute
+  '/jira': typeof ChatJiraRoute
   '/link': typeof ChatLinkRoute
   '/plugins': typeof ChatPluginsRoute
   '/remote': typeof ChatRemoteRoute
@@ -185,6 +193,7 @@ export interface FileRoutesById {
   '/_chat/$threadId': typeof ChatThreadIdRoute
   '/_chat/automations': typeof ChatAutomationsRouteWithChildren
   '/_chat/inbox': typeof ChatInboxRoute
+  '/_chat/jira': typeof ChatJiraRoute
   '/_chat/link': typeof ChatLinkRoute
   '/_chat/plugins': typeof ChatPluginsRoute
   '/_chat/pull-requests': typeof ChatPullRequestsRouteWithChildren
@@ -210,6 +219,7 @@ export interface FileRouteTypes {
     | '/$threadId'
     | '/automations'
     | '/inbox'
+    | '/jira'
     | '/link'
     | '/plugins'
     | '/pull-requests'
@@ -230,6 +240,7 @@ export interface FileRouteTypes {
   to:
     | '/$threadId'
     | '/inbox'
+    | '/jira'
     | '/link'
     | '/plugins'
     | '/remote'
@@ -252,6 +263,7 @@ export interface FileRouteTypes {
     | '/_chat/$threadId'
     | '/_chat/automations'
     | '/_chat/inbox'
+    | '/_chat/jira'
     | '/_chat/link'
     | '/_chat/plugins'
     | '/_chat/pull-requests'
@@ -324,6 +336,13 @@ declare module '@tanstack/react-router' {
       path: '/link'
       fullPath: '/link'
       preLoaderRoute: typeof ChatLinkRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/jira': {
+      id: '/_chat/jira'
+      path: '/jira'
+      fullPath: '/jira'
+      preLoaderRoute: typeof ChatJiraRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/inbox': {
@@ -456,6 +475,7 @@ interface ChatRouteChildren {
   ChatThreadIdRoute: typeof ChatThreadIdRoute
   ChatAutomationsRoute: typeof ChatAutomationsRouteWithChildren
   ChatInboxRoute: typeof ChatInboxRoute
+  ChatJiraRoute: typeof ChatJiraRoute
   ChatLinkRoute: typeof ChatLinkRoute
   ChatPluginsRoute: typeof ChatPluginsRoute
   ChatPullRequestsRoute: typeof ChatPullRequestsRouteWithChildren
@@ -476,6 +496,7 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatThreadIdRoute: ChatThreadIdRoute,
   ChatAutomationsRoute: ChatAutomationsRouteWithChildren,
   ChatInboxRoute: ChatInboxRoute,
+  ChatJiraRoute: ChatJiraRoute,
   ChatLinkRoute: ChatLinkRoute,
   ChatPluginsRoute: ChatPluginsRoute,
   ChatPullRequestsRoute: ChatPullRequestsRouteWithChildren,

@@ -26,8 +26,9 @@ export const LEAN_FEATURES: {
   readonly tasks: boolean;
   readonly deferGatewayTools: boolean;
   readonly bareMode: boolean;
+  readonly jira: boolean;
 } = LEAN_OFF
-  ? { hubs: true, design: true, tasks: true, deferGatewayTools: false, bareMode: false }
+  ? { hubs: true, design: true, tasks: true, deferGatewayTools: false, bareMode: false, jira: true }
   : {
       /** Hubs (project agents, coordinator/worker hubs, synara_project_* tools). */
       hubs: false,
@@ -53,6 +54,8 @@ export const LEAN_FEATURES: {
        * without their own choice; drafts sent from the composer record the value they had.
        */
       bareMode: true,
+      /** Jira Cloud panel (/jira, its rail entry, Settings → Jira, the thread header chip). */
+      jira: true,
     };
 
 /** Beta-feature keys each lean flag turns off (see betaFeatures.isBetaFeatureEnabled). */

@@ -44,6 +44,7 @@ export const RAIL_ORDERABLE_ITEM_IDS = [
   "kanban",
   "tasks",
   "pullRequests",
+  "jira",
   "automations",
   "studio",
 ] as const;
@@ -84,6 +85,7 @@ export function isRailItemAvailable(id: RailOrderableItemId, availability: RailA
   // Lean fork: a feature switched off in leanFeatures.ts has no rail entry at all.
   if (id === "canvas" && !LEAN_FEATURES.design) return false;
   if (id === "tasks" && !LEAN_FEATURES.tasks) return false;
+  if (id === "jira" && !LEAN_FEATURES.jira) return false;
   // Canvas ships in Stable and Beta; without Synara Pro it stays listed, marked "Pro".
   if (id === "inbox") return availability.inboxAvailable;
   return true;
@@ -187,12 +189,17 @@ export function resolveActiveRailShortcutKey(input: {
 /**
  * Whether the panel column shows next to the rail for the active item. Every section either
  * owns a panel (Home/Spaces: projects and threads; Automations, Studio, Settings: their own
- * lists) or takes the full width: Kanban, Tasks, Pull requests, and Inbox each own
+ * lists) or takes the full width: Kanban, Tasks, Pull requests, Jira, and Inbox each own
  * their page layout.
  */
 export function railItemShowsPanel(id: RailItemId): boolean {
   return (
-    id !== "canvas" && id !== "kanban" && id !== "tasks" && id !== "pullRequests" && id !== "inbox"
+    id !== "canvas" &&
+    id !== "kanban" &&
+    id !== "tasks" &&
+    id !== "pullRequests" &&
+    id !== "jira" &&
+    id !== "inbox"
   );
 }
 
@@ -207,6 +214,7 @@ export function railItemForPathname(pathname: string): RailRouteItemId | null {
   if (matchesRoute(pathname, "/kanban")) return "kanban";
   if (matchesRoute(pathname, "/tasks")) return "tasks";
   if (matchesRoute(pathname, "/pull-requests")) return "pullRequests";
+  if (matchesRoute(pathname, "/jira")) return "jira";
   if (matchesRoute(pathname, "/automations")) return "automations";
   // The rail item keeps its stored id "studio"; Hubs live at /hubs with legacy redirects.
   if (

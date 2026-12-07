@@ -116,6 +116,10 @@ export const SETTINGS_ROW_SOURCES: ReadonlyArray<{
       "setting-2-try-it",
     ],
   },
+  {
+    file: "src/components/settings/JiraSettingsPanel.tsx",
+    owners: { JiraSettingsForm: "jira" },
+  },
 ];
 
 const ROW_COMPONENTS = new Set([

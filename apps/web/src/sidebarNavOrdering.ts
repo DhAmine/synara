@@ -11,6 +11,7 @@ export const SIDEBAR_NAV_ITEM_IDS = [
   "kanban",
   "tasks",
   "pullRequests",
+  "jira",
   "automations",
 ] as const;
 

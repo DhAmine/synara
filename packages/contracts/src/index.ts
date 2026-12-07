@@ -44,6 +44,8 @@ export * from "./githubProjectProvisioning";
 export * from "./pullRequests";
 export * from "./pullRequestAutoFix";
 export * from "./githubInbox";
+export * from "./jira";
+export * from "./jiraRpc";
 export * from "./orchestration";
 export * from "./asyncUserInput";
 export * from "./editor";

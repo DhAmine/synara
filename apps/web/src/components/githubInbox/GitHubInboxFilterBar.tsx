@@ -165,8 +165,8 @@ function KindTabs({
   );
 }
 
-/** One active filter, named in full, with its own remove button. */
-function ActiveFilterChip({
+/** One active filter, named in full, with its own remove button. Also the Jira panel's. */
+export function ActiveFilterChip({
   label,
   icon,
   onRemove,

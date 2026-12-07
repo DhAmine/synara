@@ -275,6 +275,22 @@ import type {
   GitHubIssueDetailInput,
 } from "./githubInbox";
 import type {
+  JiraConfigStatus,
+  JiraIssueDetail,
+  JiraIssueInput,
+  JiraLinkThreadInput,
+  JiraProject,
+  JiraSaveConfigInput,
+  JiraSearchInput,
+  JiraSearchResult,
+  JiraTestConnectionResult,
+  JiraThreadInput,
+  JiraThreadLink,
+  JiraTransition,
+  JiraTransitionInput,
+  JiraUnlinkThreadResult,
+} from "./jira";
+import type {
   ProjectCreateLocalFilePreviewGrantInput,
   ProjectCreateLocalFilePreviewGrantResult,
   ProjectDevServerEvent,
@@ -1469,6 +1485,20 @@ export interface NativeApi {
     onWorktreeSetupProgress: (
       callback: (event: GitWorktreeSetupProgressEvent) => void,
     ) => () => void;
+  };
+  jira: {
+    getConfig: () => Promise<JiraConfigStatus>;
+    saveConfig: (input: JiraSaveConfigInput) => Promise<JiraConfigStatus>;
+    testConnection: () => Promise<JiraTestConnectionResult>;
+    disconnect: () => Promise<JiraConfigStatus>;
+    listProjects: () => Promise<ReadonlyArray<JiraProject>>;
+    search: (input: JiraSearchInput) => Promise<JiraSearchResult>;
+    getIssue: (input: JiraIssueInput) => Promise<JiraIssueDetail>;
+    listTransitions: (input: JiraIssueInput) => Promise<ReadonlyArray<JiraTransition>>;
+    transitionIssue: (input: JiraTransitionInput) => Promise<JiraIssueDetail>;
+    getThreadLink: (input: JiraThreadInput) => Promise<JiraThreadLink | null>;
+    linkThread: (input: JiraLinkThreadInput) => Promise<JiraThreadLink>;
+    unlinkThread: (input: JiraThreadInput) => Promise<JiraUnlinkThreadResult>;
   };
   githubInbox: {
     list: (input: GitHubInboxListInput) => Promise<GitHubInboxListResult>;

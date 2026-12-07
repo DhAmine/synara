@@ -4,6 +4,7 @@
 // Exports: section ids, nav items, and search normalization helper
 
 import { MCP_CONNECTORS_BETA_FEATURE } from "@synara/shared/betaFeatures";
+import { LEAN_FEATURES } from "@synara/shared/leanFeatures";
 
 import { isBetaFeatureOn } from "~/betaFeatures";
 import { ACCOUNT_BILLING_ENABLED } from "~/lib/accountBillingFlag";
@@ -29,6 +30,7 @@ export const SETTINGS_SECTION_IDS = [
   "connectors",
   "integrations",
   "connections",
+  "jira",
   "privacy",
   "advanced",
   "about",
@@ -96,6 +98,8 @@ export function isSettingsSectionAvailable(
   section: SettingsSectionId,
   isOn: (feature: string) => boolean = isBetaFeatureOn,
 ): boolean {
+  // Lean fork: a section whose feature is switched off in leanFeatures.ts does not exist.
+  if (section === "jira" && !LEAN_FEATURES.jira) return false;
   const feature = SETTINGS_SECTION_BETA_FEATURES[section];
   return feature === undefined || isOn(feature);
 }
@@ -239,6 +243,14 @@ const ALL_SETTINGS_NAV_ITEMS: readonly SettingsNavItem[] = [
     description: "settings:captureAnotherAppSFrontmostWindowDirectlyIntoA",
     icon: "screen-capture",
     eyebrow: "Screen capture",
+  },
+  {
+    id: "jira",
+    group: "connections",
+    label: "Jira",
+    description: "Connect a Jira Cloud site to see your issues and start threads from them.",
+    icon: "square-checklist",
+    eyebrow: "Issue tracker",
   },
   {
     id: "worktrees",

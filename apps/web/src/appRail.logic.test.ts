@@ -31,6 +31,7 @@ describe("rail item order", () => {
       "kanban",
       "tasks",
       "pullRequests",
+      "jira",
       "studio",
     ]);
   });
@@ -44,6 +45,7 @@ describe("rail item order", () => {
       "canvas",
       "tasks",
       "pullRequests",
+      "jira",
       "automations",
       "studio",
     ]);
@@ -68,7 +70,7 @@ describe("rail item order", () => {
         studioAvailable: false,
         inboxAvailable: false,
       }),
-    ).toEqual(["home", "canvas", "kanban", "tasks", "pullRequests", "automations"]);
+    ).toEqual(["home", "canvas", "kanban", "tasks", "pullRequests", "jira", "automations"]);
     expect(
       buildRailItemOrder({
         order,
@@ -89,6 +91,7 @@ describe("rail item order", () => {
       "kanban",
       "tasks",
       "pullRequests",
+      "jira",
       "automations",
     ]);
     expect(isRailItemAvailable("inbox", { studioAvailable: false, inboxAvailable: true })).toBe(
@@ -100,6 +103,14 @@ describe("rail item order", () => {
     for (const studioAvailable of [false, true])
       for (const inboxAvailable of [false, true])
         expect(isRailItemAvailable("canvas", { studioAvailable, inboxAvailable })).toBe(true);
+  });
+
+  it("routes /jira to the Jira item, which owns its page layout", () => {
+    expect(railItemForPathname("/jira")).toBe("jira");
+    expect(railItemShowsPanel("jira")).toBe(false);
+    expect(isRailItemAvailable("jira", { studioAvailable: false, inboxAvailable: false })).toBe(
+      true,
+    );
   });
 });
 

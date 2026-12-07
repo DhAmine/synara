@@ -61,6 +61,7 @@ import { ExternalMcpRepositoryLive } from "./externalMcp/Layers/ExternalMcpRepos
 import { ExternalMcpServiceLive } from "./externalMcp/Layers/ExternalMcpService";
 import { ExternalMcpGatewayLive } from "./externalMcp/Layers/ExternalMcpGateway";
 import { McpConnectorsLive } from "./mcpConnectors/Layers/McpConnectors";
+import { JiraServiceLive } from "./jira/Layers/JiraService";
 import { ServerEnvironmentLive } from "./environment/Layers/ServerEnvironment";
 import { AutomationRepositoryLive } from "./persistence/Layers/AutomationRepository";
 import { TodoRepositoryLive } from "./persistence/Layers/TodoRepository";
@@ -174,6 +175,8 @@ export function makeServerRuntimeServicesLayer(
     SessionCredentialServiceLive,
     TodoServiceLive,
     McpConnectorsLive,
+    // Jira panel: secret store (token) + state file (site, email, thread links).
+    JiraServiceLive,
     ManagedAttachmentCleanupLive,
     HubOutputReactorLive,
     ThreadGitMetadataReactorLive,

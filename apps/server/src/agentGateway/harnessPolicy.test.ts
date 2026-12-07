@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { LEAN_FEATURES } from "@synara/shared/leanFeatures";
 import { AUTOMATION_AUTHORING_GUIDANCE } from "./automationAuthoringGuidance.ts";
 
 import {

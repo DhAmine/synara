@@ -1,6 +1,9 @@
 // FILE: JiraBoard.tsx
-// Purpose: The Jira panel's board view: one column per status of the filtered project (or per
-//          status category across projects), cards built like the Kanban board's, and dragging
+// Purpose: The Jira panel's board view, drawn like Orca's: each status is a bordered, tinted
+//          lane with a header bar (status pill and count) over its cards; one lane per status
+//          of the filtered project (or per status category across projects). Cards are flat
+//          and carry Orca's facts in Synara's type: key and priority, the summary, then the
+//          assignee and when it was updated, with "Open in Jira" on hover. Dragging
 //          a card onto a column runs the workflow transition into it. Drag mechanics mirror
 //          KanbanProjectBoardView (pointer sensor with a 6px threshold, pointer-within then
 //          closest-corners collisions, a DragOverlay clone, the trailing click swallowed).
@@ -28,16 +31,29 @@ import type { JiraIssueSummary, JiraTransition } from "@synara/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
-import { RAISED_SURFACE_CHROME_CLASS_NAME } from "~/components/chat/composerPickerStyles";
+import {
+  PR_FINE_TEXT_CLASS_NAME,
+  PR_META_TEXT_CLASS_NAME,
+  PR_QUIET_INK_CLASS_NAME,
+} from "~/components/pullRequest/pullRequestText";
+import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
+import { useTranslation } from "~/i18n";
+import { ExternalLinkIcon } from "~/lib/icons";
 import {
   jiraErrorDescription,
   jiraProjectStatusesQueryOptions,
   jiraTransitionsQueryOptions,
 } from "~/lib/jiraReactQuery";
+import { openExternalLink } from "~/lib/linkChips";
+import { formatRelativeTime } from "~/lib/relativeTime";
 import { cn } from "~/lib/utils";
-import { GLASS_RAISED_SURFACE_CLASS_NAME } from "~/surfaceStyles";
-import { JiraPriorityLabel, JiraUserAvatar } from "./JiraIssueBits";
+import {
+  JIRA_SURFACE_CLASS_NAME,
+  JiraPriorityLabel,
+  JiraStatusPill,
+  JiraUserAvatar,
+} from "./JiraIssueBits";
 import {
   buildJiraBoardColumns,
   type JiraBoardColumn,
@@ -47,7 +63,6 @@ import {
   parseJiraBoardColumnDropId,
   pickJiraTransitionForColumn,
 } from "./jiraBoard.logic";
-import { jiraStatusToneClassName } from "./jira.logic";
 import { useJiraBoardMoveMutation } from "./useJiraMutations";
 
 const collisionDetection: CollisionDetection = (args) => {
@@ -75,6 +90,8 @@ function JiraBoardCardView({
   isDragSource?: boolean;
   handlers?: CardHandlers;
 }) {
+  const { formatLocale } = useTranslation();
+  const assigneeName = issue.assignee?.displayName ?? issue.assigneeName ?? null;
   return (
     <div
       role={isOverlay ? undefined : "button"}
@@ -85,6 +102,7 @@ function JiraBoardCardView({
       onKeyDown={
         handlers
           ? (event) => {
+              if (event.target !== event.currentTarget) return;
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
                 handlers.onOpen(issue);
@@ -94,28 +112,73 @@ function JiraBoardCardView({
       }
       onContextMenu={handlers ? (event) => handlers.onContextMenu(issue, event) : undefined}
       className={cn(
-        "flex w-full cursor-pointer flex-col gap-1.5 rounded-lg bg-card/70 px-3 py-2.5 text-left transition-colors",
-        RAISED_SURFACE_CHROME_CLASS_NAME,
-        // As on the Kanban cards: the raised chrome drops its border in dark mode.
-        "dark:border dark:border-white/[0.05]",
-        "hover:bg-card focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none",
-        isOverlay ? "bg-card shadow-lg dark:shadow-lg" : GLASS_RAISED_SURFACE_CLASS_NAME,
-        selected && !isOverlay && "ring-1 ring-ring",
+        "group/card flex w-full cursor-pointer flex-col gap-1.5 rounded-lg border px-3 py-2 text-left transition-colors",
+        "border-[var(--app-surface-divider)] bg-background",
+        "hover:bg-[color-mix(in_srgb,var(--color-text-foreground)_4%,var(--background))]",
+        "focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none",
+        isOverlay && "shadow-lg",
+        selected &&
+          !isOverlay &&
+          "border-[color-mix(in_srgb,var(--color-text-foreground)_22%,transparent)] bg-[color-mix(in_srgb,var(--color-text-foreground)_6%,var(--background))]",
         isDragSource && "opacity-40",
       )}
     >
-      <span className="line-clamp-3 min-w-0 break-words text-ui leading-snug text-foreground">
+      <span
+        className={cn(
+          PR_FINE_TEXT_CLASS_NAME,
+          PR_QUIET_INK_CLASS_NAME,
+          "flex min-h-5 min-w-0 items-center gap-2",
+        )}
+      >
+        <span className="shrink-0 tabular-nums">{issue.key}</span>
+        {issue.priorityName ? (
+          <JiraPriorityLabel name={issue.priorityName} className="min-w-0" />
+        ) : null}
+        {handlers ? (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`Open ${issue.key} in Jira`}
+            title="Open in Jira"
+            className="-my-1 -mr-1.5 ml-auto opacity-0 transition-opacity group-hover/card:opacity-100 group-focus-within/card:opacity-100 focus-visible:opacity-100"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              openExternalLink(issue.url);
+            }}
+          >
+            <ExternalLinkIcon aria-hidden className="size-3.5" />
+          </Button>
+        ) : null}
+      </span>
+      <span
+        className={cn(
+          PR_META_TEXT_CLASS_NAME,
+          "line-clamp-2 min-w-0 break-words font-medium leading-snug text-foreground",
+        )}
+      >
         {issue.summary || issue.key}
       </span>
-      <span className="flex min-w-0 items-center gap-1.5 text-ui-xs text-muted-foreground">
-        <span className="shrink-0 tabular-nums">{issue.key}</span>
-        <JiraPriorityLabel name={issue.priorityName} showName={false} className="shrink-0" />
-        <span
-          className="ml-auto flex min-w-0 items-center"
-          title={issue.assignee?.displayName ?? issue.assigneeName ?? "Unassigned"}
-        >
-          <JiraUserAvatar user={issue.assignee} size="md" />
+      <span
+        className={cn(
+          PR_FINE_TEXT_CLASS_NAME,
+          PR_QUIET_INK_CLASS_NAME,
+          "flex min-w-0 items-center gap-1.5",
+        )}
+      >
+        <JiraUserAvatar user={issue.assignee} size="sm" />
+        <span className={cn("min-w-0 truncate", assigneeName && "text-muted-foreground")}>
+          {assigneeName ?? "Unassigned"}
         </span>
+        {issue.updatedAt ? (
+          <time
+            dateTime={issue.updatedAt}
+            title="Updated"
+            className="ml-auto shrink-0 pl-1 tabular-nums"
+          >
+            {formatRelativeTime(issue.updatedAt, undefined, formatLocale)}
+          </time>
+        ) : null}
       </span>
     </div>
   );
@@ -162,33 +225,36 @@ function JiraBoardColumnView({
     <section
       aria-label={`${column.title}, ${column.issues.length} issues`}
       className={cn(
-        "flex min-h-0 w-72 min-w-64 shrink-0 flex-col transition-opacity",
+        JIRA_SURFACE_CLASS_NAME,
+        "flex min-h-0 w-72 min-w-64 shrink-0 flex-col overflow-hidden transition-[opacity,border-color,box-shadow]",
+        target && "border-info/40",
+        target && isOver && "border-info/70 ring-1 ring-info/50",
         blocked && "cursor-not-allowed opacity-45",
+        blocked && isOver && "border-destructive/40",
       )}
     >
-      <header className="flex shrink-0 items-center gap-2 px-1.5 pb-2">
-        <span
-          aria-hidden
-          className={cn(
-            "size-2 shrink-0 rounded-full bg-current",
-            jiraStatusToneClassName(column.category),
-          )}
-        />
-        <h3 className="min-w-0 truncate text-ui-lg font-medium text-foreground">{column.title}</h3>
-        <span className="text-ui leading-snug text-muted-foreground">{column.issues.length}</span>
+      <header className="flex h-10 shrink-0 items-center gap-2 border-b border-[var(--app-surface-divider)] px-3">
+        <JiraStatusPill name={column.title} category={column.category} className="max-w-[11rem]" />
         {blocked ? (
-          <span className="ml-auto shrink-0 text-ui-sm leading-snug text-muted-foreground">
+          <span className={cn(PR_FINE_TEXT_CLASS_NAME, "shrink-0 text-muted-foreground")}>
             Not allowed
           </span>
         ) : null}
+        <span
+          className={cn(
+            PR_FINE_TEXT_CLASS_NAME,
+            "ml-auto shrink-0 tabular-nums text-muted-foreground",
+          )}
+        >
+          {column.issues.length}
+        </span>
       </header>
       <ul
         ref={setNodeRef}
         className={cn(
-          "m-0 flex min-h-24 flex-1 flex-col gap-2 overflow-y-auto rounded-xl p-1 transition-colors",
-          target && "bg-info/5 ring-1 ring-info/30",
-          target && isOver && "bg-info/10 ring-info/60",
-          blocked && isOver && "ring-1 ring-destructive/40",
+          "m-0 flex min-h-16 flex-1 flex-col gap-2 overflow-y-auto p-2 transition-colors",
+          target && "bg-info/5",
+          target && isOver && "bg-info/10",
         )}
       >
         {column.issues.map((issue) => (
@@ -200,7 +266,12 @@ function JiraBoardColumnView({
           />
         ))}
         {column.issues.length === 0 ? (
-          <li className="list-none rounded-lg border border-dashed border-[color:var(--color-border)] px-3 py-4 text-center text-ui leading-snug text-muted-foreground">
+          <li
+            className={cn(
+              PR_FINE_TEXT_CLASS_NAME,
+              "flex h-12 list-none items-center justify-center rounded-lg border border-dashed border-[var(--app-surface-divider)] text-muted-foreground",
+            )}
+          >
             No issues
           </li>
         ) : null}
@@ -311,9 +382,12 @@ export function JiraBoard({
       onDragEnd={handleDragEnd}
       onDragCancel={handleDragCancel}
     >
-      <div className="flex h-full min-h-0 gap-3 overflow-x-auto px-4 pt-2 pb-4" role="list">
+      <div
+        className="flex h-full min-h-0 items-start gap-3 overflow-x-auto px-6 pt-3 pb-4"
+        role="list"
+      >
         {columns.map((column) => (
-          <div role="listitem" key={column.id} className="flex min-h-0">
+          <div role="listitem" key={column.id} className="flex max-h-full min-h-0">
             <JiraBoardColumnView
               column={column}
               verdict={

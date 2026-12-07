@@ -3,7 +3,8 @@
 //          (copy link, open in Jira, Start thread with a project picker), a header whose
 //          status pill opens the issue's transitions and whose title edits in place, the
 //          description (rendered markdown, edited as markdown), the comments, and an info
-//          column (assignee picker, reporter, priority, type, project, dates).
+//          column (assignee picker, reporter, priority, type, project, dates). Description
+//          and info sit on the Jira page's tinted surface, like the comments and board lanes.
 // Layer: Jira presentation
 // Exports: JiraIssueDetailPanel, JiraStatusMenuItems
 
@@ -57,7 +58,12 @@ import { cn } from "~/lib/utils";
 import { ensureNativeApi } from "~/nativeApi";
 import { JiraAssigneePicker } from "./JiraAssigneePicker";
 import { JiraComments } from "./JiraComments";
-import { JiraPriorityLabel, JiraUserAvatar, jiraStatusPillClassName } from "./JiraIssueBits";
+import {
+  JIRA_SURFACE_CLASS_NAME,
+  JiraPriorityLabel,
+  JiraUserAvatar,
+  jiraStatusPillClassName,
+} from "./JiraIssueBits";
 import { JiraErrorState } from "./JiraErrorState";
 import { JiraMarkdownEditor } from "./JiraMarkdownEditor";
 import { jiraStatusToneClassName } from "./jira.logic";
@@ -246,7 +252,10 @@ function JiraIssueDescription({ issue }: { issue: JiraIssueDetail }) {
     });
   const editMutation = useJiraEditIssueMutation();
   return (
-    <section aria-label="Description" className="flex flex-col gap-2">
+    <section
+      aria-label="Description"
+      className={cn(JIRA_SURFACE_CLASS_NAME, "flex flex-col gap-2 px-4 pt-2.5 pb-4")}
+    >
       <div className="flex h-6 items-center justify-between gap-2">
         <h2 className={cn(PR_META_TEXT_CLASS_NAME, "m-0 font-normal text-muted-foreground")}>
           Description
@@ -375,7 +384,10 @@ function JiraIssueInfo({
       : "—";
   return (
     <div
-      className={cn(variant === "column" ? "flex flex-col gap-7" : "flex flex-col")}
+      className={cn(
+        JIRA_SURFACE_CLASS_NAME,
+        variant === "column" ? "flex flex-col gap-5 px-4 py-4" : "flex flex-col px-4 py-2",
+      )}
       data-info-variant={variant}
     >
       <InfoSection variant={variant} label="Assignee" icon={<UsersIcon className="size-4" />}>

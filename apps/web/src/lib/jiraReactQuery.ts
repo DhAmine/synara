@@ -3,7 +3,8 @@
 //          header chip. Every call goes through the server (`ensureNativeApi().jira`); the
 //          renderer never talks to Jira and never holds the API token.
 // Layer: Web data
-// Exports: jiraQueryKeys, jira*QueryOptions, jiraErrorCode, JIRA_* error code re-exports
+// Exports: jiraQueryKeys, jira*QueryOptions, JiraUsersQueryOptions, jiraErrorCode, JIRA_* error
+//          code re-exports
 
 import {
   JIRA_AUTH_ERROR_CODE,
@@ -11,6 +12,7 @@ import {
   JIRA_NOT_CONFIGURED_ERROR_CODE,
   type JiraCommentsPage,
   type JiraSearchInput,
+  type JiraUser,
   type ThreadId,
 } from "@synara/contracts";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
@@ -40,6 +42,9 @@ export const jiraQueryKeys = {
   threadLink: (threadId: ThreadId) => ["jira", "thread-link", threadId] as const,
   myself: ["jira", "myself"] as const,
   projectStatuses: (projectKey: string) => ["jira", "project-statuses", projectKey] as const,
+  issueTypes: (projectKey: string) => ["jira", "issue-types", projectKey] as const,
+  projectUsers: (projectKey: string, scope: "assignable" | "any", query: string) =>
+    ["jira", "project-users", projectKey, scope, query] as const,
   assignableUsers: (issueKey: string, query: string) =>
     ["jira", "assignable-users", issueKey, query] as const,
   comments: (issueKey: string) => ["jira", "comments", issueKey] as const,
@@ -140,15 +145,53 @@ export function jiraProjectStatusesQueryOptions(projectKey: string | null) {
   });
 }
 
-export function jiraAssignableUsersQueryOptions(issueKey: string, query: string, enabled: boolean) {
+/** The issue types a project can create, for the New issue dialog. */
+export function jiraIssueTypesQueryOptions(projectKey: string | null) {
   return queryOptions({
-    queryKey: jiraQueryKeys.assignableUsers(issueKey, query),
-    queryFn: () => ensureNativeApi().jira.searchAssignableUsers({ issueKey, query }),
+    queryKey: jiraQueryKeys.issueTypes(projectKey ?? ""),
+    queryFn: () => ensureNativeApi().jira.listIssueTypes({ projectKey: projectKey ?? "" }),
+    enabled: projectKey !== null,
+    staleTime: 10 * 60_000,
+    retry: retryJira,
+  });
+}
+
+/** A people search; every one shares this shape so one picker list can run any of them. */
+function jiraUsersQueryOptions(
+  queryKey: ReadonlyArray<unknown>,
+  queryFn: () => Promise<ReadonlyArray<JiraUser>>,
+  enabled: boolean,
+) {
+  return queryOptions({
+    queryKey,
+    queryFn,
     enabled,
     staleTime: 60_000,
     retry: retryJira,
     placeholderData: (previous) => previous,
   });
+}
+export type JiraUsersQueryOptions = ReturnType<typeof jiraUsersQueryOptions>;
+
+/** People for a new issue: who may take the project's issues, or (`any`) every user. */
+export function jiraProjectUsersQueryOptions(
+  projectKey: string,
+  scope: "assignable" | "any",
+  query: string,
+) {
+  return jiraUsersQueryOptions(
+    jiraQueryKeys.projectUsers(projectKey, scope, query),
+    () => ensureNativeApi().jira.searchUsers({ projectKey, query, scope }),
+    true,
+  );
+}
+
+export function jiraAssignableUsersQueryOptions(issueKey: string, query: string, enabled: boolean) {
+  return jiraUsersQueryOptions(
+    jiraQueryKeys.assignableUsers(issueKey, query),
+    () => ensureNativeApi().jira.searchAssignableUsers({ issueKey, query }),
+    enabled,
+  );
 }
 
 /** Newest first, a page at a time ("Load more"). */

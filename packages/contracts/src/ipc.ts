@@ -297,7 +297,10 @@ import type {
   JiraCommentsPage,
   JiraDeleteCommentInput,
   JiraDeleteCommentResult,
+  JiraCreateIssueInput,
+  JiraUserSearchInput,
   JiraEditIssueInput,
+  JiraIssueType,
   JiraProjectInput,
   JiraProjectStatus,
   JiraUpdateCommentInput,
@@ -1517,6 +1520,9 @@ export interface NativeApi {
     searchAssignableUsers: (input: JiraAssignableUsersInput) => Promise<ReadonlyArray<JiraUser>>;
     assignIssue: (input: JiraAssignIssueInput) => Promise<JiraIssueDetail>;
     editIssue: (input: JiraEditIssueInput) => Promise<JiraIssueDetail>;
+    listIssueTypes: (input: JiraProjectInput) => Promise<ReadonlyArray<JiraIssueType>>;
+    createIssue: (input: JiraCreateIssueInput) => Promise<JiraIssueDetail>;
+    searchUsers: (input: JiraUserSearchInput) => Promise<ReadonlyArray<JiraUser>>;
     listComments: (input: JiraCommentsInput) => Promise<JiraCommentsPage>;
     addComment: (input: JiraAddCommentInput) => Promise<JiraComment>;
     updateComment: (input: JiraUpdateCommentInput) => Promise<JiraComment>;

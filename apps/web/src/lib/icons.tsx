@@ -407,7 +407,6 @@ export {
   MoreHorizontalIcon,
   LinkSquare02Icon as ExternalLinkIcon,
   LayoutAlignLeftIcon,
-  JiraIcon,
   LayoutAlignRightIcon,
   LayoutLeftIcon,
   LayoutRightIcon,

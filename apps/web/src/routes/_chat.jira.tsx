@@ -1,15 +1,12 @@
 // FILE: _chat.jira.tsx
 // Purpose: The Jira route (`/jira`): validates the URL (filters and the open issue), owns the
-//          route shell and header (with the persisted List / Board switch), and hands the page
-//          body to JiraPanel. Gone when the lean
-//          `jira` flag is off.
+//          route shell, and hands the page (header, toolbar, issues) to JiraPanel. Gone when
+//          the lean `jira` flag is off.
 // Layer: Route
 
 import { LEAN_FEATURES } from "@synara/shared/leanFeatures";
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 
-import { type JiraViewMode, useAppSettings } from "~/appSettings";
-import { FilterPillGroup } from "~/components/FilterPillGroup";
 import {
   CHAT_BACKGROUND_CLASS_NAME,
   CHAT_MAIN_CONTENT_SURFACE_CLASS_NAME,
@@ -23,7 +20,6 @@ import {
   type JiraPanelSearchPatch,
 } from "~/components/jira/jira.logic";
 import { RouteInsetSurface } from "~/components/RouteInsetSurface";
-import { RouteSurfaceHeader } from "~/components/RouteSurface";
 import { cn } from "~/lib/utils";
 
 export const Route = createFileRoute("/_chat/jira")({
@@ -34,13 +30,7 @@ export const Route = createFileRoute("/_chat/jira")({
   component: JiraRouteView,
 });
 
-const VIEW_OPTIONS: ReadonlyArray<{ value: JiraViewMode; label: string }> = [
-  { value: "list", label: "List" },
-  { value: "board", label: "Board" },
-];
-
 function JiraRouteView() {
-  const { settings, updateSettings } = useAppSettings();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const updateSearch = (patch: JiraPanelSearchPatch) =>
@@ -58,22 +48,6 @@ function JiraRouteView() {
             CHAT_BACKGROUND_CLASS_NAME,
           )}
         >
-          <RouteSurfaceHeader
-            divider={false}
-            className="app-top-bar shrink-0"
-            rowClassName="h-[var(--app-top-strip-height)]"
-          >
-            <div className="ml-auto">
-              <FilterPillGroup
-                ariaLabel="Jira view"
-                value={settings.jiraViewMode}
-                options={VIEW_OPTIONS}
-                onChange={(jiraViewMode) => {
-                  if (jiraViewMode !== settings.jiraViewMode) updateSettings({ jiraViewMode });
-                }}
-              />
-            </div>
-          </RouteSurfaceHeader>
           <JiraPanel search={search} onSearchChange={updateSearch} />
         </div>
       </RouteInsetSurface>

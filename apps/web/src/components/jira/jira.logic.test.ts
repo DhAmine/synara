@@ -8,6 +8,7 @@ import {
   jiraSearchInputFrom,
   mergeJiraPanelSearch,
   parseJiraPanelSearch,
+  resolveJiraProjectKey,
 } from "./jira.logic";
 
 const ISSUE: JiraIssueDetail = {
@@ -37,14 +38,12 @@ describe("parseJiraPanelSearch", () => {
     expect(
       parseJiraPanelSearch({
         mine: "false",
-        project: "ABC",
         status: "category:done",
         q: "crash",
         issue: "abc-12",
       }),
     ).toEqual({
       mine: false,
-      project: "ABC",
       status: "category:done",
       q: "crash",
       issue: "ABC-12",
@@ -52,7 +51,7 @@ describe("parseJiraPanelSearch", () => {
     expect(
       parseJiraPanelSearch({
         mine: "yes",
-        project: "A B",
+        project: "ABC",
         status: "category:nope",
         q: "",
         issue: "not a key",
@@ -71,8 +70,8 @@ describe("parseJiraPanelSearch", () => {
 describe("mergeJiraPanelSearch", () => {
   it("drops undefined, empty and default values", () => {
     expect(
-      mergeJiraPanelSearch({ project: "ABC", q: "x", mine: false }, { q: "", mine: true }),
-    ).toEqual({ project: "ABC" });
+      mergeJiraPanelSearch({ status: "category:new", q: "x", mine: false }, { q: "", mine: true }),
+    ).toEqual({ status: "category:new" });
     expect(mergeJiraPanelSearch({}, { issue: "ABC-1" })).toEqual({ issue: "ABC-1" });
     expect(mergeJiraPanelSearch({ issue: "ABC-1" }, { issue: undefined })).toEqual({});
   });
@@ -85,7 +84,7 @@ describe("jiraSearchInputFrom", () => {
 
   it("maps every filter", () => {
     expect(
-      jiraSearchInputFrom({ mine: false, project: "ABC", status: "name:Done", q: "  bug " }),
+      jiraSearchInputFrom({ mine: false, status: "name:Done", q: "  bug " }, { projectKey: "ABC" }),
     ).toEqual({
       assignedToMe: false,
       projectKey: "ABC",
@@ -99,7 +98,7 @@ describe("jiraSearchInputFrom", () => {
   });
 
   it("adds the current-sprint filter only when the chip is on", () => {
-    expect(jiraSearchInputFrom({ project: "ABC" }, { currentSprint: true })).toEqual({
+    expect(jiraSearchInputFrom({}, { currentSprint: true, projectKey: "ABC" })).toEqual({
       assignedToMe: true,
       projectKey: "ABC",
       currentSprint: true,
@@ -109,7 +108,28 @@ describe("jiraSearchInputFrom", () => {
 
   it("counts filters beyond the default view", () => {
     expect(countActiveJiraFilters({})).toBe(0);
-    expect(countActiveJiraFilters({ mine: false, project: "A", status: "category:new" })).toBe(3);
+    expect(countActiveJiraFilters({ mine: false, status: "category:new" })).toBe(2);
+  });
+
+  it("drops a stored project key that is not a key", () => {
+    expect(jiraSearchInputFrom({}, { projectKey: "A B" })).toEqual({ assignedToMe: true });
+  });
+});
+
+describe("resolveJiraProjectKey", () => {
+  const projects = [{ key: "ABC" }, { key: "OPS" }];
+  it("keeps a project the site still has", () => {
+    expect(resolveJiraProjectKey("OPS", projects)).toBe("OPS");
+  });
+  it("falls back to all projects once the loaded list lacks it", () => {
+    expect(resolveJiraProjectKey("GONE", projects)).toBeNull();
+  });
+  it("keeps the pick while the list is loading, failed or empty", () => {
+    expect(resolveJiraProjectKey("ABC", undefined)).toBe("ABC");
+    expect(resolveJiraProjectKey("ABC", [])).toBe("ABC");
+  });
+  it("reads no stored project as all projects", () => {
+    expect(resolveJiraProjectKey(null, projects)).toBeNull();
   });
 });
 

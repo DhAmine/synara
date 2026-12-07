@@ -17,11 +17,13 @@ import {
   type JiraAssignIssueInput,
   type JiraCommentsInput,
   type JiraDeleteCommentInput,
+  type JiraCreateIssueInput,
   type JiraEditIssueInput,
   type JiraIssueInput,
   type JiraLinkThreadInput,
   type JiraProjectInput,
   type JiraUpdateCommentInput,
+  type JiraUserSearchInput,
   type JiraSaveConfigInput,
   type JiraSearchInput,
   type JiraThreadInput,
@@ -128,6 +130,16 @@ export function makeJiraRpcHandlers({
       run(Effect.void, () => jira.assignIssue(input), "Failed to change the assignee"),
     [WS_METHODS.jiraEditIssue]: (input: JiraEditIssueInput) =>
       run(Effect.void, () => jira.editIssue(input), "Failed to save the issue"),
+    [WS_METHODS.jiraListIssueTypes]: (input: JiraProjectInput) =>
+      run(
+        Effect.void,
+        () => jira.listIssueTypes(input),
+        "Failed to load the project's issue types",
+      ),
+    [WS_METHODS.jiraCreateIssue]: (input: JiraCreateIssueInput) =>
+      run(Effect.void, () => jira.createIssue(input), "Failed to create the issue"),
+    [WS_METHODS.jiraSearchUsers]: (input: JiraUserSearchInput) =>
+      run(Effect.void, () => jira.searchUsers(input), "Failed to search Jira users"),
     [WS_METHODS.jiraListComments]: (input: JiraCommentsInput) =>
       run(Effect.void, () => jira.listComments(input), "Failed to load the comments"),
     [WS_METHODS.jiraAddComment]: (input: JiraAddCommentInput) =>

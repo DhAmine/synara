@@ -17,7 +17,6 @@ import {
   ArrowUpIcon,
   ChevronDownIcon,
   ChevronUpIcon,
-  JiraIcon,
   MinusIcon,
   UserIcon,
 } from "~/lib/icons";
@@ -25,10 +24,38 @@ import { cn } from "~/lib/utils";
 import { jiraPriorityRank, jiraStatusToneClassName } from "./jira.logic";
 
 /**
- * Jira's mark in the current ink, for rail, sidebar, settings and empty states: the stroke
- * `JiraIcon`, drawn on the Hugeicons grid so it matches its rail and sidebar neighbours.
+ * The Jira page's raised surface: a faint ink tint and a divider border that set the board
+ * lanes, the issue's description and info, and each comment apart from the page.
  */
-export const JiraMark = JiraIcon;
+export const JIRA_SURFACE_CLASS_NAME =
+  "rounded-xl border border-[var(--app-surface-divider)] bg-[color-mix(in_srgb,var(--color-text-foreground)_2.5%,transparent)]";
+
+/** Simple Icons' Jira mark (CC0), the glyph react-icons ships as `SiJira`. */
+const JIRA_MARK_PATH =
+  "M11.571 11.513H0a5.218 5.218 0 0 0 5.232 5.215h2.13v2.057A5.215 5.215 0 0 0 12.575 24V12.518a1.005 1.005 0 0 0-1.005-1.005zm5.723-5.756H5.736a5.215 5.215 0 0 0 5.215 5.214h2.129v2.058a5.218 5.218 0 0 0 5.215 5.214V6.758a1.001 1.001 0 0 0-1.001-1.001zM23.013 0H11.455a5.215 5.215 0 0 0 5.215 5.215h2.129v2.057A5.215 5.215 0 0 0 24 12.483V1.005A1.001 1.001 0 0 0 23.013 0Z";
+
+/**
+ * Jira's mark in the current ink, for rail, sidebar, settings and empty states. The filled
+ * glyph fills its whole 24 box, so the padded viewBox draws it at 80%: about the ink box of
+ * the stroke icons beside it in the rail and sidebar, which stop 2px short of each edge.
+ * `strokeWidth` is accepted so callers can pass it as to a stroke icon; a fill ignores it.
+ */
+export function JiraMark({ className }: { className?: string; strokeWidth?: number }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="-3 -3 30 30"
+      width={24}
+      height={24}
+      fill="currentColor"
+      aria-hidden
+      data-slot="jira-mark"
+      className={className}
+    >
+      <path d={JIRA_MARK_PATH} />
+    </svg>
+  );
+}
 
 /** A Jira user as the shared avatar's actor; no profile link, so the tooltip shows the name. */
 function jiraAvatarActor(user: JiraUser): PullRequestActor {

@@ -115,7 +115,6 @@ export function DiffPanelCompareRefMenuSection(props: {
         <Input
           className={cn(
             "rounded-md border-border shadow-none before:hidden",
-            "has-focus-visible:border-neutral-500/15 has-focus-visible:ring-0",
             "[&_input]:font-sans [&_input]:text-ui-sm",
           )}
           nativeInput

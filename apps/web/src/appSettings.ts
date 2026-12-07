@@ -481,10 +481,14 @@ export const AppSettingsSchema = Schema.Struct({
   // The view the Tasks entry opens, last picked in its List/Kanban switch.
   // Stable never reads it (Kanban is its only view).
   tasksViewMode: TasksViewMode.pipe(withDefaults(() => DEFAULT_TASKS_VIEW_MODE)),
-  // Local-only Jira panel preferences: the List/Board switch in its header and the
-  // "Current sprint" filter chip. Both apply to the list and the board.
+  // Local-only Jira panel preferences: the List/Board switch in its header, the
+  // "Current sprint" filter chip and the project picked in the header (null: all
+  // projects). All three apply to the list and the board.
   jiraViewMode: JiraViewMode.pipe(withDefaults(() => "list" as const satisfies JiraViewMode)),
   jiraCurrentSprint: Schema.Boolean.pipe(withDefaults(() => false)),
+  jiraProjectKey: Schema.NullOr(Schema.String.check(Schema.isMaxLength(64))).pipe(
+    withDefaults((): string | null => null),
+  ),
   // Rail shortcuts the user added from the rail's "…" menu, in rail order:
   // "space:<id>" (the Void key for unfiled) or "project:<id>" (see appRail.logic).
   railShortcuts: Schema.Array(Schema.String.check(Schema.isMaxLength(512))).pipe(

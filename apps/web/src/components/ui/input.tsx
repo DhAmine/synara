@@ -17,9 +17,10 @@ type InputProps = Omit<ComponentPropsWithoutRef<typeof InputPrimitive>, "size"> 
   variant?: "default" | "soft";
   // "capsule" rounds the field into a pill, to sit beside capsule button groups.
   shape?: "default" | "capsule";
-  // Where keyboard focus is drawn. "input" (default) rings the inner field. "control" draws it on
-  // the bordered wrapper instead, so the ring takes the wrapper's own radius (a capsule stays one
-  // pill) rather than an inset shape inside the border. Search fields use "control".
+  // Where keyboard focus is drawn. "control" (default) draws it on the bordered wrapper, so the
+  // ring takes the field's own outline and radius (a capsule stays one pill) instead of an inset
+  // shape inside the border that misses it wherever the inner field is shorter than the wrapper.
+  // "input" keeps the old inset ring on the inner field.
   focusRing?: "input" | "control";
   unstyled?: boolean;
   nativeInput?: boolean;
@@ -80,7 +81,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   const shape = shapeProp ?? "default";
   const unstyled = unstyledProp ?? false;
   const nativeInput = nativeInputProp ?? false;
-  const ringOnControl = !unstyled && focusRingProp === "control";
+  const ringOnControl = !unstyled && (focusRingProp ?? "control") === "control";
   const inputClassName = cn(
     "font-system-ui h-full w-full min-w-0 rounded-[inherit] border-0 bg-transparent px-3 py-1.5 text-ui leading-normal outline-none placeholder:text-[var(--color-text-foreground-tertiary)] [transition:background-color_5000000s_ease-in-out_0s] sm:text-ui",
     // The ring sits on the field itself: the wrapper's border tint alone reads under 3:1.

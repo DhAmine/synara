@@ -176,12 +176,43 @@ export const JiraAssignableUsersInput = Schema.Struct({
 });
 export type JiraAssignableUsersInput = typeof JiraAssignableUsersInput.Type;
 
+/**
+ * People in a project, for a new issue: `assignable` asks Jira who may take the project's
+ * issues (the assignee), `any` searches every user (the reporter).
+ */
+export const JiraUserSearchInput = Schema.Struct({
+  projectKey: JiraProjectKey,
+  query: Schema.String.check(Schema.isMaxLength(256)),
+  scope: Schema.Literals(["assignable", "any"]),
+});
+export type JiraUserSearchInput = typeof JiraUserSearchInput.Type;
+
 /** `accountId: null` unassigns. */
 export const JiraAssignIssueInput = Schema.Struct({
   issueKey: JiraIssueKey,
   accountId: Schema.NullOr(boundedTrimmedNonEmptyString(128)),
 });
 export type JiraAssignIssueInput = typeof JiraAssignIssueInput.Type;
+
+/** An issue type a project can create (Bug, Task, Story…); sub-tasks are left out. */
+export const JiraIssueType = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+});
+export type JiraIssueType = typeof JiraIssueType.Type;
+
+/** A new issue; the description is markdown, converted to Jira's format on the server. */
+export const JiraCreateIssueInput = Schema.Struct({
+  projectKey: JiraProjectKey,
+  issueTypeId: Schema.String.check(Schema.isPattern(/^\d+$/u), Schema.isMaxLength(32)),
+  summary: boundedTrimmedNonEmptyString(255),
+  description: Schema.optional(JiraMarkdown),
+  /** Left out: unassigned. */
+  assigneeAccountId: Schema.optional(boundedTrimmedNonEmptyString(128)),
+  /** Left out: Jira makes the token's account the reporter. */
+  reporterAccountId: Schema.optional(boundedTrimmedNonEmptyString(128)),
+});
+export type JiraCreateIssueInput = typeof JiraCreateIssueInput.Type;
 
 /** Markdown edited from the server's `*Markdown` and the fingerprint it came with. */
 export const JiraRichTextEdit = Schema.Struct({

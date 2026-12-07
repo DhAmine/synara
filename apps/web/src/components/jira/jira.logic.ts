@@ -1,11 +1,12 @@
 // FILE: jira.logic.ts
 // Purpose: Pure rules for the Jira panel: the route's search parameters (filters and the open
-//          issue live in the URL so a view stays linkable), the RPC input they produce, the
+//          issue live in the URL so a view stays linkable; the project picked in the header is
+//          a persisted setting, so the page reopens on it), the RPC input they produce, the
 //          status pill tone per Jira status category, priority ranking, and the prompt a new
 //          thread starts with.
 // Layer: Jira presentation logic
 // Exports: JiraPanelSearch, parseJiraPanelSearch, mergeJiraPanelSearch, jiraSearchInputFrom,
-//          countActiveJiraFilters, JIRA_STATUS_CATEGORY_OPTIONS, jiraStatusToneClassName,
+//          resolveJiraProjectKey, countActiveJiraFilters, JIRA_STATUS_CATEGORY_OPTIONS, jiraStatusToneClassName,
 //          jiraPriorityRank, buildJiraThreadPrompt, isJiraIssueKey
 
 import type {
@@ -29,7 +30,6 @@ export function isJiraIssueKey(value: string): boolean {
  */
 export interface JiraPanelSearch {
   mine?: boolean;
-  project?: string;
   status?: string;
   q?: string;
   issue?: string;
@@ -42,9 +42,6 @@ export type JiraPanelSearchPatch = {
 export function parseJiraPanelSearch(raw: Record<string, unknown>): JiraPanelSearch {
   const search: JiraPanelSearch = {};
   if (raw.mine === false || raw.mine === "false" || raw.mine === "0") search.mine = false;
-  if (typeof raw.project === "string" && PROJECT_KEY_PATTERN.test(raw.project)) {
-    search.project = raw.project.slice(0, 64);
-  }
   if (typeof raw.status === "string" && parseStatusFilter(raw.status)) search.status = raw.status;
   if (typeof raw.q === "string" && raw.q.length > 0) search.q = raw.q.slice(0, MAX_TEXT_LENGTH);
   if (typeof raw.issue === "string" && isJiraIssueKey(raw.issue)) {
@@ -87,25 +84,43 @@ export function statusFilterValue(filter: JiraStatusFilter): string {
   return `${filter.kind}:${filter.value}`;
 }
 
-/** The RPC input; `currentSprint` is the persisted chip, not a URL parameter. */
+/**
+ * The RPC input; `currentSprint` (the persisted chip) and `projectKey` (the header's persisted
+ * project) are settings, not URL parameters.
+ */
 export function jiraSearchInputFrom(
   search: JiraPanelSearch,
-  options: { readonly currentSprint?: boolean } = {},
+  options: { readonly currentSprint?: boolean; readonly projectKey?: string | null } = {},
 ): JiraSearchInput {
   const status = search.status ? parseStatusFilter(search.status) : null;
   const text = search.q?.trim();
+  const projectKey =
+    options.projectKey && PROJECT_KEY_PATTERN.test(options.projectKey) ? options.projectKey : null;
   return {
     assignedToMe: search.mine !== false,
-    ...(search.project ? { projectKey: search.project } : {}),
+    ...(projectKey ? { projectKey } : {}),
     ...(status ? { status } : {}),
     ...(text ? { text } : {}),
     ...(options.currentSprint ? { currentSprint: true } : {}),
   };
 }
 
+/**
+ * The stored project, or null (all projects) once the loaded list shows it is gone (deleted,
+ * renamed key, another site). A list still loading, failed or empty rules nothing out.
+ */
+export function resolveJiraProjectKey(
+  stored: string | null,
+  projects: ReadonlyArray<{ readonly key: string }> | undefined,
+): string | null {
+  if (!stored || !PROJECT_KEY_PATTERN.test(stored)) return null;
+  if (!projects || projects.length === 0) return stored;
+  return projects.some((project) => project.key === stored) ? stored : null;
+}
+
 /** Filters that narrow the list beyond the default "assigned to me" view (search text aside). */
 export function countActiveJiraFilters(search: JiraPanelSearch): number {
-  return (search.mine === false ? 1 : 0) + (search.project ? 1 : 0) + (search.status ? 1 : 0);
+  return (search.mine === false ? 1 : 0) + (search.status ? 1 : 0);
 }
 
 export const JIRA_STATUS_CATEGORY_OPTIONS: ReadonlyArray<{

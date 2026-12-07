@@ -1,14 +1,16 @@
 // FILE: useJiraMutations.ts
 // Purpose: The Jira panel's write actions as React Query mutations: moving a board card
-//          (optimistic, rolled back on failure), assigning, editing the title or description, and
-//          adding, editing or deleting comments. Every call goes through the server; failures
+//          (optimistic, rolled back on failure), creating an issue, assigning, editing the title
+//          or description, and adding, editing or deleting comments. Every call goes through the server; failures
 //          surface as a toast carrying Jira's own message (a 400 names the bad field, an auth
 //          failure points at Settings → Jira).
 // Layer: Jira presentation
-// Exports: useJiraBoardMoveMutation, useJiraAssignMutation, useJiraEditIssueMutation,
+// Exports: useJiraBoardMoveMutation, useJiraCreateIssueMutation, useJiraAssignMutation,
+//          useJiraEditIssueMutation,
 //          useJiraAddCommentMutation, useJiraUpdateCommentMutation, useJiraDeleteCommentMutation
 
 import type {
+  JiraCreateIssueInput,
   JiraEditIssueInput,
   JiraIssueDetail,
   JiraRichTextEdit,
@@ -68,6 +70,15 @@ export function useJiraAssignMutation() {
     onSuccess: (issue) => storeUpdatedIssue(queryClient, issue),
     onError: (error, { issueKey }) =>
       toastJiraFailure(`Could not assign ${issueKey}`, error, "Jira refused the assignment."),
+  });
+}
+
+/** The New issue dialog shows failures inline and keeps the form. */
+export function useJiraCreateIssueMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: JiraCreateIssueInput) => ensureNativeApi().jira.createIssue(input),
+    onSuccess: (issue) => storeUpdatedIssue(queryClient, issue),
   });
 }
 

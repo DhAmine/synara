@@ -7,11 +7,15 @@ import type {
   JiraCommentsPage,
   JiraConfigStatus,
   JiraDeleteCommentInput,
+  JiraCreateIssueInput,
   JiraEditIssueInput,
+  JiraIssueType,
+  JiraProjectInput,
   JiraIssueDetail,
   JiraProjectStatus,
   JiraUpdateCommentInput,
   JiraUser,
+  JiraUserSearchInput,
   JiraLinkThreadInput,
   JiraProject,
   JiraSaveConfigInput,
@@ -66,6 +70,17 @@ export interface JiraServiceShape {
    * since the editor loaded it, and not sent at all when the markdown is unchanged.
    */
   readonly editIssue: (input: JiraEditIssueInput) => Effect.Effect<JiraIssueDetail, JiraError>;
+  readonly listIssueTypes: (
+    input: JiraProjectInput,
+  ) => Effect.Effect<ReadonlyArray<JiraIssueType>, JiraError>;
+  /**
+   * Creates the issue (the markdown description converted to ADF, the assignee and reporter
+   * as given), then returns it as Jira now has it.
+   */
+  readonly createIssue: (input: JiraCreateIssueInput) => Effect.Effect<JiraIssueDetail, JiraError>;
+  readonly searchUsers: (
+    input: JiraUserSearchInput,
+  ) => Effect.Effect<ReadonlyArray<JiraUser>, JiraError>;
   readonly listComments: (input: JiraCommentsInput) => Effect.Effect<JiraCommentsPage, JiraError>;
   readonly addComment: (input: JiraAddCommentInput) => Effect.Effect<JiraComment, JiraError>;
   /** Merged like the description; Jira itself decides whether this account may edit it. */

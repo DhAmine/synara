@@ -224,6 +224,22 @@ export const makeJiraService = (options: { readonly fetch?: JiraFetch } = {}) =>
         }),
       );
 
+    const createIssue: JiraServiceShape["createIssue"] = (input) =>
+      withClient((jira) =>
+        Effect.gen(function* () {
+          const description = input.description?.trim();
+          const key = yield* jira.createIssue({
+            projectKey: input.projectKey.toUpperCase(),
+            issueTypeId: input.issueTypeId,
+            summary: input.summary,
+            ...(description ? { description: markdownToAdf(description) } : {}),
+            ...(input.assigneeAccountId ? { assigneeAccountId: input.assigneeAccountId } : {}),
+            ...(input.reporterAccountId ? { reporterAccountId: input.reporterAccountId } : {}),
+          });
+          return yield* jira.getIssue(key);
+        }),
+      );
+
     const updateComment: JiraServiceShape["updateComment"] = (input) =>
       withClient((jira) =>
         Effect.gen(function* () {
@@ -286,6 +302,10 @@ export const makeJiraService = (options: { readonly fetch?: JiraFetch } = {}) =>
             .pipe(Effect.andThen(jira.getIssue(input.issueKey))),
         ),
       editIssue,
+      listIssueTypes: (input) => withClient((jira) => jira.listIssueTypes(input.projectKey)),
+      createIssue,
+      searchUsers: (input) =>
+        withClient((jira) => jira.searchProjectUsers(input.projectKey, input.query, input.scope)),
       listComments: (input) =>
         withClient((jira) =>
           myAccountId.pipe(

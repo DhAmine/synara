@@ -1,8 +1,9 @@
 // FILE: JiraComments.tsx
 // Purpose: The Jira issue's Comments section: newest first, a page at a time ("Load more"),
-//          rows shaped like the code review comments (avatar and author, relative time, the
-//          body through the shared markdown renderer), the shared comment composer pill, and
-//          edit/delete on the comments the API token's account wrote (delete asks first).
+//          each comment its own tinted, bordered card (avatar and author, relative time and,
+//          on the comments the API token's account wrote, Edit / Delete in the header; then the
+//          body through the shared markdown renderer), under the shared comment composer pill.
+//          Delete asks first.
 // Layer: Jira presentation
 // Exports: JiraComments
 
@@ -35,7 +36,7 @@ import { LoaderIcon } from "~/lib/icons";
 import { jiraCommentsQueryOptions, jiraErrorDescription } from "~/lib/jiraReactQuery";
 import { formatRelativeTime } from "~/lib/relativeTime";
 import { cn } from "~/lib/utils";
-import { JiraMark, JiraUserAvatar } from "./JiraIssueBits";
+import { JIRA_SURFACE_CLASS_NAME, JiraMark, JiraUserAvatar } from "./JiraIssueBits";
 import { JiraMarkdownEditor } from "./JiraMarkdownEditor";
 import {
   useJiraAddCommentMutation,
@@ -44,8 +45,8 @@ import {
 } from "./useJiraMutations";
 
 const ROW_ACTION_CLASS_NAME = cn(
-  PR_META_TEXT_CLASS_NAME,
-  "rounded px-1.5 py-0.5 font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-50",
+  PR_FINE_TEXT_CLASS_NAME,
+  "rounded-md px-1.5 py-0.5 font-medium text-muted-foreground transition-colors hover:bg-[color-mix(in_srgb,var(--color-text-foreground)_6%,transparent)] hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50",
 );
 
 function JiraCommentRow({
@@ -72,8 +73,8 @@ function JiraCommentRow({
     Date.parse(comment.updatedAt) - Date.parse(comment.createdAt) > 60_000;
 
   return (
-    <li className="border-t border-[color:var(--color-border-light)] first:border-t-0">
-      <div className="flex w-full items-center gap-2 py-2.5">
+    <li className={cn(JIRA_SURFACE_CLASS_NAME, "px-3.5 pt-2.5 pb-3")}>
+      <div className="flex w-full items-center gap-2 pb-2">
         <JiraUserAvatar user={comment.author} size="sm" />
         <span
           className={cn(
@@ -92,8 +93,32 @@ function JiraCommentRow({
             {edited ? " · edited" : ""}
           </span>
         ) : null}
+        {comment.mine && !editing ? (
+          <span className="-mr-1.5 flex shrink-0 items-center">
+            <button
+              type="button"
+              className={ROW_ACTION_CLASS_NAME}
+              onClick={() =>
+                setEditing({
+                  markdown: comment.bodyMarkdown,
+                  fingerprint: comment.bodyFingerprint,
+                  hasRichContent: comment.bodyHasRichContent,
+                })
+              }
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              className={ROW_ACTION_CLASS_NAME}
+              onClick={() => onDelete(comment)}
+            >
+              Delete
+            </button>
+          </span>
+        ) : null}
       </div>
-      <div className="pb-3">
+      <div>
         {editing ? (
           <JiraMarkdownEditor
             label="Edit comment"
@@ -111,37 +136,11 @@ function JiraCommentRow({
             }
           />
         ) : (
-          <>
-            <PullRequestMarkdown
-              text={comment.bodyDisplayMarkdown}
-              fallback="_Empty comment._"
-              cwd=""
-            />
-            {comment.mine ? (
-              <div className="mt-2 flex justify-end gap-1">
-                <button
-                  type="button"
-                  className={ROW_ACTION_CLASS_NAME}
-                  onClick={() =>
-                    setEditing({
-                      markdown: comment.bodyMarkdown,
-                      fingerprint: comment.bodyFingerprint,
-                      hasRichContent: comment.bodyHasRichContent,
-                    })
-                  }
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  className={ROW_ACTION_CLASS_NAME}
-                  onClick={() => onDelete(comment)}
-                >
-                  Delete
-                </button>
-              </div>
-            ) : null}
-          </>
+          <PullRequestMarkdown
+            text={comment.bodyDisplayMarkdown}
+            fallback="_Empty comment._"
+            cwd=""
+          />
         )}
       </div>
     </li>
@@ -248,7 +247,7 @@ export function JiraComments({ issueKey }: { issueKey: string }) {
       ) : comments.length === 0 ? (
         <p className={cn(PR_META_TEXT_CLASS_NAME, "m-0 text-muted-foreground")}>No comments yet.</p>
       ) : (
-        <ul className="m-0 flex list-none flex-col p-0">
+        <ul className="m-0 flex list-none flex-col gap-2 p-0 pt-1">
           {comments.map((comment) => (
             <JiraCommentRow
               key={comment.id}

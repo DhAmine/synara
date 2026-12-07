@@ -15,6 +15,7 @@ import type {
   JiraIssueDetail,
   JiraIssueSummary,
   JiraProject,
+  JiraIssueType,
   JiraProjectStatus,
   JiraSearchInput,
   JiraSearchResult,
@@ -297,6 +298,15 @@ export interface JiraIssueFieldChanges {
   readonly description?: AdfDoc | null;
 }
 
+export interface JiraNewIssueFields {
+  readonly projectKey: string;
+  readonly issueTypeId: string;
+  readonly summary: string;
+  readonly description?: AdfDoc;
+  readonly assigneeAccountId?: string;
+  readonly reporterAccountId?: string;
+}
+
 export interface JiraClient {
   readonly myself: () => Effect.Effect<JiraTestConnectionResult, JiraError>;
   readonly listProjects: () => Effect.Effect<ReadonlyArray<JiraProject>, JiraError>;
@@ -320,6 +330,18 @@ export interface JiraClient {
     issueKey: string,
     changes: JiraIssueFieldChanges,
   ) => Effect.Effect<void, JiraError>;
+  /** The issue types the project can create, sub-tasks left out (they need a parent). */
+  readonly listIssueTypes: (
+    projectKey: string,
+  ) => Effect.Effect<ReadonlyArray<JiraIssueType>, JiraError>;
+  /** Who may be assigned the project's issues, or (`any`) every user matching the query. */
+  readonly searchProjectUsers: (
+    projectKey: string,
+    query: string,
+    scope: "assignable" | "any",
+  ) => Effect.Effect<ReadonlyArray<JiraUser>, JiraError>;
+  /** Creates the issue and returns its key. */
+  readonly createIssue: (fields: JiraNewIssueFields) => Effect.Effect<string, JiraError>;
   readonly listComments: (
     issueKey: string,
     startAt: number,
@@ -350,6 +372,15 @@ interface JiraResponse {
 }
 
 type JiraMethod = "GET" | "POST" | "PUT" | "DELETE";
+
+/** Jira's user list, without deactivated accounts (they cannot take or report issues). */
+function activeUsersFrom(body: unknown): JiraUser[] {
+  return asArray(body).flatMap((entry) => {
+    if (asRecord(entry)?.active === false) return [];
+    const user = jiraUserFrom(entry);
+    return user ? [user] : [];
+  });
+}
 
 function issuePath(issueKey: string): string {
   return `/rest/api/3/issue/${encodeURIComponent(issueKey)}`;
@@ -572,15 +603,22 @@ export function makeJiraClient(
       maxResults: String(ASSIGNABLE_USER_LIMIT),
     });
     return request(`/rest/api/3/user/assignable/search?${params.toString()}`).pipe(
-      Effect.map((body) =>
-        asArray(body).flatMap((entry) => {
-          // Deactivated accounts cannot take issues; app and bot accounts can.
-          if (asRecord(entry)?.active === false) return [];
-          const user = jiraUserFrom(entry);
-          return user ? [user] : [];
-        }),
-      ),
+      Effect.map(activeUsersFrom),
     );
+  };
+
+  const searchProjectUsers: JiraClient["searchProjectUsers"] = (projectKey, query, scope) => {
+    const trimmed = query.trim();
+    // Jira's user search needs a query; with none there is nobody to list.
+    if (scope === "any" && trimmed.length === 0) return Effect.succeed([]);
+    const params = new URLSearchParams(
+      scope === "assignable"
+        ? { project: projectKey, query: trimmed, maxResults: String(ASSIGNABLE_USER_LIMIT) }
+        : { query: trimmed, maxResults: String(ASSIGNABLE_USER_LIMIT) },
+    );
+    const path =
+      scope === "assignable" ? "/rest/api/3/user/assignable/search" : "/rest/api/3/user/search";
+    return request(`${path}?${params.toString()}`).pipe(Effect.map(activeUsersFrom));
   };
 
   const assign: JiraClient["assign"] = (issueKey, accountId) =>
@@ -594,6 +632,39 @@ export function makeJiraClient(
     if (changes.description !== undefined) fields.description = changes.description;
     if (Object.keys(fields).length === 0) return Effect.void;
     return request(issuePath(issueKey), { method: "PUT", body: { fields } }).pipe(Effect.asVoid);
+  };
+
+  const listIssueTypes: JiraClient["listIssueTypes"] = (projectKey) =>
+    request(`/rest/api/3/issue/createmeta/${encodeURIComponent(projectKey)}/issuetypes`).pipe(
+      Effect.map((raw) => {
+        const body = asRecord(raw) ?? {};
+        // Jira Cloud answers with `issueTypes`; older deployments with `values`.
+        const entries = asArray(body.issueTypes ?? body.values);
+        return entries.flatMap((entry): JiraIssueType[] => {
+          const type = asRecord(entry);
+          const id = asString(type?.id);
+          const name = asString(type?.name);
+          if (!type || !id || !name || type.subtask === true) return [];
+          return [{ id, name }];
+        });
+      }),
+    );
+
+  const createIssue: JiraClient["createIssue"] = (input) => {
+    const fields: Record<string, unknown> = {
+      project: { key: input.projectKey },
+      issuetype: { id: input.issueTypeId },
+      summary: input.summary,
+    };
+    if (input.description) fields.description = input.description;
+    if (input.assigneeAccountId) fields.assignee = { accountId: input.assigneeAccountId };
+    if (input.reporterAccountId) fields.reporter = { accountId: input.reporterAccountId };
+    return request("/rest/api/3/issue", { method: "POST", body: { fields } }).pipe(
+      Effect.flatMap((raw) => {
+        const key = asString(asRecord(raw)?.key);
+        return key ? Effect.succeed(key) : Effect.fail(unreadable("the new issue"));
+      }),
+    );
   };
 
   const listComments: JiraClient["listComments"] = (issueKey, startAt, myAccountId) => {
@@ -668,6 +739,9 @@ export function makeJiraClient(
     searchAssignableUsers,
     assign,
     editIssue,
+    listIssueTypes,
+    createIssue,
+    searchProjectUsers,
     listComments,
     getCommentBody,
     addComment,

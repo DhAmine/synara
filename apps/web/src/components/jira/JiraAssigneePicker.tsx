@@ -3,7 +3,9 @@
 //          project picker's): "Unassigned", "Assign to me", then the users Jira says may take
 //          the issue, searched on the server as the query settles.
 // Layer: Jira presentation
-// Exports: JiraAssigneePicker
+//          The list itself (JiraUserPickerList) also serves the New issue dialog's assignee and
+//          reporter.
+// Exports: JiraAssigneePicker, JiraUserPickerList, JiraUserSearchOptions
 
 import type { JiraUser } from "@synara/contracts";
 import { useDebouncedValue } from "@tanstack/react-pacer";
@@ -21,32 +23,58 @@ import {
   MenuTrigger,
 } from "~/components/ui/menu";
 import { LoaderIcon } from "~/lib/icons";
-import { jiraAssignableUsersQueryOptions, jiraMyselfQueryOptions } from "~/lib/jiraReactQuery";
+import {
+  jiraAssignableUsersQueryOptions,
+  jiraMyselfQueryOptions,
+  type JiraUsersQueryOptions,
+} from "~/lib/jiraReactQuery";
 import { cn } from "~/lib/utils";
 import { JiraUserAvatar } from "./JiraIssueBits";
 import { useJiraAssignMutation } from "./useJiraMutations";
 
 const USER_SEARCH_DEBOUNCE_MS = 250;
-const UNASSIGNED_VALUE = "";
+const NONE_VALUE = "";
 const MYSELF_VALUE = "\u0000me";
 
-function JiraAssigneePickerList({
-  issueKey,
-  assignee,
-  onAssign,
+export type JiraUserSearchOptions = (query: string) => JiraUsersQueryOptions;
+
+/**
+ * The searchable people list inside a picker menu: an optional "Unassigned" row, the token's
+ * account (`myselfLabel`) while the search is empty, then the people `searchOptions` finds for
+ * the settled query. Shared by the issue's assignee menu and the New issue dialog.
+ */
+export function JiraUserPickerList({
+  searchOptions,
+  selected,
+  onSelect,
+  noneLabel,
+  myselfLabel,
+  idleHint = "No one matches",
 }: {
-  issueKey: string;
-  assignee: JiraUser | null;
-  onAssign: (accountId: string | null) => void;
+  searchOptions: JiraUserSearchOptions;
+  selected: JiraUser | null;
+  onSelect: (user: JiraUser | null) => void;
+  /** The "nobody" row ("Unassigned"); left out when there is none. */
+  noneLabel?: string;
+  myselfLabel: string;
+  /** Shown when an empty search lists nobody (a search that needs a query). */
+  idleHint?: string;
 }) {
   const [query, setQuery] = useState("");
   const [debouncedQuery] = useDebouncedValue(query.trim(), { wait: USER_SEARCH_DEBOUNCE_MS });
-  const usersQuery = useQuery(jiraAssignableUsersQueryOptions(issueKey, debouncedQuery, true));
+  const usersQuery = useQuery(searchOptions(debouncedQuery));
   const myselfQuery = useQuery(jiraMyselfQueryOptions(true));
-  const myself = myselfQuery.data ?? null;
+  const myself: JiraUser | null = myselfQuery.data?.accountId
+    ? {
+        accountId: myselfQuery.data.accountId,
+        displayName: myselfQuery.data.displayName,
+        avatarUrl: null,
+      }
+    : null;
   const users = usersQuery.data ?? [];
   const searching = usersQuery.isFetching || query.trim() !== debouncedQuery;
   const showMyself = myself !== null && query.trim().length === 0;
+  const selectedValue = selected?.accountId ?? NONE_VALUE;
 
   return (
     <PickerPanelShell
@@ -60,33 +88,31 @@ function JiraAssigneePickerList({
       listMaxHeightClassName="max-h-72"
     >
       <MenuRadioGroup
-        value={assignee?.accountId ?? UNASSIGNED_VALUE}
+        value={selectedValue}
         onValueChange={(value) => {
-          if (value === (assignee?.accountId ?? UNASSIGNED_VALUE)) return;
-          if (value === UNASSIGNED_VALUE) onAssign(null);
+          if (value === selectedValue) return;
+          if (value === NONE_VALUE) onSelect(null);
           else if (value === MYSELF_VALUE) {
-            if (myself && myself.accountId !== assignee?.accountId) onAssign(myself.accountId);
-          } else onAssign(value);
+            if (myself) onSelect(myself);
+          } else {
+            const user = users.find((entry) => entry.accountId === value);
+            if (user) onSelect(user);
+          }
         }}
       >
-        <MenuRadioItem value={UNASSIGNED_VALUE} closeOnClick>
-          <JiraUserAvatar user={null} size="md" />
-          <span className="min-w-0 truncate">Unassigned</span>
-        </MenuRadioItem>
-        {showMyself && myself.accountId !== assignee?.accountId ? (
-          <MenuRadioItem value={MYSELF_VALUE} closeOnClick>
-            <JiraUserAvatar
-              user={{
-                accountId: myself.accountId,
-                displayName: myself.displayName,
-                avatarUrl: null,
-              }}
-              size="md"
-            />
-            <span className="min-w-0 truncate">Assign to me</span>
+        {noneLabel ? (
+          <MenuRadioItem value={NONE_VALUE} closeOnClick>
+            <JiraUserAvatar user={null} size="md" />
+            <span className="min-w-0 truncate">{noneLabel}</span>
           </MenuRadioItem>
         ) : null}
-        {users.length > 0 ? <MenuSeparator /> : null}
+        {showMyself && myself.accountId !== selected?.accountId ? (
+          <MenuRadioItem value={MYSELF_VALUE} closeOnClick>
+            <JiraUserAvatar user={myself} size="md" />
+            <span className="min-w-0 truncate">{myselfLabel}</span>
+          </MenuRadioItem>
+        ) : null}
+        {users.length > 0 && (noneLabel || showMyself) ? <MenuSeparator /> : null}
         {users.map((user) => (
           <MenuRadioItem key={user.accountId} value={user.accountId} closeOnClick>
             <JiraUserAvatar user={user} size="md" />
@@ -103,6 +129,8 @@ function JiraAssigneePickerList({
             </>
           ) : usersQuery.isError ? (
             "Could not load people"
+          ) : debouncedQuery.length === 0 ? (
+            idleHint
           ) : (
             "No one matches"
           )}
@@ -159,10 +187,14 @@ export function JiraAssigneePicker({
       <ComposerPickerMenuPopup align={align} className="min-w-64">
         {/* Mounted with the popup only, so a closed picker never searches. */}
         {open ? (
-          <JiraAssigneePickerList
-            issueKey={issueKey}
-            assignee={assignee}
-            onAssign={(accountId) => assignMutation.mutate({ issueKey, accountId })}
+          <JiraUserPickerList
+            searchOptions={(query) => jiraAssignableUsersQueryOptions(issueKey, query, true)}
+            selected={assignee}
+            noneLabel="Unassigned"
+            myselfLabel="Assign to me"
+            onSelect={(user) =>
+              assignMutation.mutate({ issueKey, accountId: user?.accountId ?? null })
+            }
           />
         ) : null}
       </ComposerPickerMenuPopup>

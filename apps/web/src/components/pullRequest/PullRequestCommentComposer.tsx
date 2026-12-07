@@ -115,7 +115,13 @@ export function CommentComposerPill({
         aria-label={submitLabel}
         title={submitLabel}
         onClick={() => void submit()}
-        className="flex size-7 shrink-0 items-center justify-center self-end rounded-full bg-primary text-primary-foreground transition-opacity disabled:opacity-35"
+        // Bottom-aligned so it stays by the last line as the field grows, then lifted so its
+        // center meets that line's: the textarea's 6px bottom padding plus half a line (the
+        // button takes the textarea's type size so `lh` matches), less half the button.
+        className={cn(
+          PR_BODY_TEXT_CLASS_NAME,
+          "mb-[max(0px,calc(0.375rem+0.5lh-0.875rem))] flex size-7 shrink-0 items-center justify-center self-end rounded-full bg-primary text-primary-foreground transition-opacity disabled:opacity-35",
+        )}
       >
         <ArrowUpIcon className="size-4" />
       </button>

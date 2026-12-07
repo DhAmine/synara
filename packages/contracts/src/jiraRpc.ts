@@ -12,15 +12,18 @@ import {
   JiraConfigStatus,
   JiraDeleteCommentInput,
   JiraDeleteCommentResult,
+  JiraCreateIssueInput,
   JiraEditIssueInput,
   JiraIssueDetail,
   JiraIssueInput,
+  JiraIssueType,
   JiraLinkThreadInput,
   JiraProject,
   JiraProjectInput,
   JiraProjectStatus,
   JiraUpdateCommentInput,
   JiraUser,
+  JiraUserSearchInput,
   JiraSaveConfigInput,
   JiraSearchInput,
   JiraSearchResult,
@@ -139,6 +142,24 @@ export const WsJiraEditIssueRpc = Rpc.make(WS_METHODS.jiraEditIssue, {
   error: WsRpcError,
 });
 
+export const WsJiraListIssueTypesRpc = Rpc.make(WS_METHODS.jiraListIssueTypes, {
+  payload: JiraProjectInput,
+  success: Schema.Array(JiraIssueType),
+  error: WsRpcError,
+});
+
+export const WsJiraCreateIssueRpc = Rpc.make(WS_METHODS.jiraCreateIssue, {
+  payload: JiraCreateIssueInput,
+  success: JiraIssueDetail,
+  error: WsRpcError,
+});
+
+export const WsJiraSearchUsersRpc = Rpc.make(WS_METHODS.jiraSearchUsers, {
+  payload: JiraUserSearchInput,
+  success: Schema.Array(JiraUser),
+  error: WsRpcError,
+});
+
 export const WsJiraListCommentsRpc = Rpc.make(WS_METHODS.jiraListComments, {
   payload: JiraCommentsInput,
   success: JiraCommentsPage,
@@ -181,6 +202,9 @@ export const WsJiraRpcGroup = RpcGroup.make(
   WsJiraSearchAssignableUsersRpc,
   WsJiraAssignIssueRpc,
   WsJiraEditIssueRpc,
+  WsJiraListIssueTypesRpc,
+  WsJiraCreateIssueRpc,
+  WsJiraSearchUsersRpc,
   WsJiraListCommentsRpc,
   WsJiraAddCommentRpc,
   WsJiraUpdateCommentRpc,

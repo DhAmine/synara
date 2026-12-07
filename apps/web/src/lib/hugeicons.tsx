@@ -1655,19 +1655,3 @@ export const Layers01Icon = createHugeicon("Layers01Icon", [
     round: true,
   },
 ]);
-
-/**
- * Jira (`jira`): hand-drawn, not from Hugeicons — the free set has no Jira mark and the brand
- * glyph (react-icons `SiJira`) is a filled shape that fills the whole 24 box, so it read larger
- * and heavier than its rail and sidebar neighbours. This keeps the brand's diamond-in-diamond
- * silhouette on the Hugeicons grid: 1.5 stroke, rounded joins, currentColor, no fill, its
- * rounded tips reaching 2–22 like `home-07`'s roof and sides (a pointed shape drawn to the
- * square icons' 2.5–21.5 reads smaller than them).
- */
-export const JiraIcon = createHugeicon("JiraIcon", [
-  {
-    d: "M10.94 2.56Q12 1.5 13.06 2.56L21.44 10.94Q22.5 12 21.44 13.06L13.06 21.44Q12 22.5 10.94 21.44L2.56 13.06Q1.5 12 2.56 10.94Z",
-    round: true,
-  },
-  { d: "M12 8.25L15.75 12L12 15.75L8.25 12Z", round: true },
-]);

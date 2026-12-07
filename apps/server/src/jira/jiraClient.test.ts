@@ -546,6 +546,80 @@ describe("makeJiraClient edits", () => {
     expect(JSON.parse(String(fetch.calls[1]?.init.body))).toEqual({ fields: { description } });
   });
 
+  it("lists creatable issue types without sub-tasks, from either response shape", async () => {
+    const types = [
+      { id: "10001", name: "Bug", subtask: false },
+      { id: "10002", name: "Sub-task", subtask: true },
+    ];
+    const fetch = fakeFetch(({ url }) =>
+      json(200, url.includes("NEW") ? { issueTypes: types } : { values: types }),
+    );
+    const client = makeJiraClient(CREDENTIALS, { fetch });
+    expect(await Effect.runPromise(client.listIssueTypes("NEW"))).toEqual([
+      { id: "10001", name: "Bug" },
+    ]);
+    expect(await Effect.runPromise(client.listIssueTypes("OLD"))).toEqual([
+      { id: "10001", name: "Bug" },
+    ]);
+    expect(fetch.calls[0]?.url).toBe(
+      "https://acme.atlassian.net/rest/api/3/issue/createmeta/NEW/issuetypes",
+    );
+  });
+
+  it("creates an issue with only the fields given and returns its key", async () => {
+    const fetch = fakeFetch(() => json(201, { id: "1", key: "ABC-7", self: "x" }));
+    const client = makeJiraClient(CREDENTIALS, { fetch });
+    const key = await Effect.runPromise(
+      client.createIssue({ projectKey: "ABC", issueTypeId: "10001", summary: "Broken" }),
+    );
+    expect(key).toBe("ABC-7");
+    expect(fetch.calls[0]?.init.method).toBe("POST");
+    expect(fetch.calls[0]?.url).toBe("https://acme.atlassian.net/rest/api/3/issue");
+    expect(JSON.parse(String(fetch.calls[0]?.init.body))).toEqual({
+      fields: { project: { key: "ABC" }, issuetype: { id: "10001" }, summary: "Broken" },
+    });
+  });
+
+  it("searches a project's assignable users or all users, and skips an empty all-users search", async () => {
+    const fetch = fakeFetch(() =>
+      json(200, [
+        { accountId: "a1", displayName: "Ann", active: true },
+        { accountId: "a2", displayName: "Gone", active: false },
+      ]),
+    );
+    const client = makeJiraClient(CREDENTIALS, { fetch });
+    expect(await Effect.runPromise(client.searchProjectUsers("ABC", "", "any"))).toEqual([]);
+    expect(fetch.calls).toHaveLength(0);
+    const assignable = await Effect.runPromise(
+      client.searchProjectUsers("ABC", " an ", "assignable"),
+    );
+    expect(assignable.map((user) => user.accountId)).toEqual(["a1"]);
+    await Effect.runPromise(client.searchProjectUsers("ABC", "an", "any"));
+    const [first, second] = fetch.calls.map((call) => new URL(call.url));
+    expect(first?.pathname).toBe("/rest/api/3/user/assignable/search");
+    expect(first?.searchParams.get("project")).toBe("ABC");
+    expect(first?.searchParams.get("query")).toBe("an");
+    expect(second?.pathname).toBe("/rest/api/3/user/search");
+    expect(second?.searchParams.get("project")).toBeNull();
+  });
+
+  it("sends the assignee and reporter of a new issue when given", async () => {
+    const fetch = fakeFetch(() => json(201, { key: "ABC-8" }));
+    await Effect.runPromise(
+      makeJiraClient(CREDENTIALS, { fetch }).createIssue({
+        projectKey: "ABC",
+        issueTypeId: "10001",
+        summary: "S",
+        assigneeAccountId: "a1",
+        reporterAccountId: "r1",
+      }),
+    );
+    expect(JSON.parse(String(fetch.calls[0]?.init.body)).fields).toMatchObject({
+      assignee: { accountId: "a1" },
+      reporter: { accountId: "r1" },
+    });
+  });
+
   it("shows Jira's field errors for a rejected edit", async () => {
     const fetch = fakeFetch(() =>
       json(400, {

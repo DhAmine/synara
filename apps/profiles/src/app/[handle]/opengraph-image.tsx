@@ -9,7 +9,7 @@
 
 import { ImageResponse } from "next/og";
 import { formatCompact, formatDays } from "@synara/profile-ui/formatting";
-import { SYNARA_LOGO_PATHS } from "@synara/profile-ui/logo";
+import { SYNARA_LOGO_PATHS, SYNARA_LOGO_VIEW_BOX } from "@synara/profile-ui/logo";
 import { buildHeatmapCells } from "../../lib/heatmapCells";
 import { fetchPublicProfile, type PublicProfile } from "../../lib/publicProfile";
 import { handleFromParam } from "../../lib/handleParam";
@@ -39,9 +39,9 @@ type Params = { params: Promise<{ handle: string }> };
 function SynaraMark({ edge }: { edge: number }) {
   return (
     <svg
-      viewBox="0 0 470 504"
+      viewBox={SYNARA_LOGO_VIEW_BOX}
       width={edge}
-      height={Math.round(edge * (504 / 470))}
+      height={edge}
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
     >

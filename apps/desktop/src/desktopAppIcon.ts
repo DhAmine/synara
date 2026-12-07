@@ -111,8 +111,7 @@ export function desktopAppIconResourceName(input: DesktopAppIconResourceInput): 
       ? "app-icon-default-linux.png"
       : "app-icon-default-windows.ico";
   }
-  if (input.platform === "darwin" && input.icon === "default") {
-    return input.isDarkAppearance ? "dock-icon-dark.png" : "dock-icon.png";
-  }
+  // The default mark already sits on a dark tile, so it no longer swaps with the
+  // system appearance; "dark" is its own white-mark choice.
   return APP_ICON_RESOURCE_NAMES[input.platform][input.icon];
 }

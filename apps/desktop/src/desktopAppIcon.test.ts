@@ -26,13 +26,13 @@ function temporaryIconPath(): string {
 }
 
 describe("desktop app icons", () => {
-  it("uses a PNG for the macOS default icon in light and dark mode", () => {
+  it("uses the same macOS default icon in light and dark mode", () => {
     expect(
       desktopAppIconResourceName({ icon: "default", platform: "darwin", isDarkAppearance: false }),
     ).toBe("dock-icon.png");
     expect(
       desktopAppIconResourceName({ icon: "default", platform: "darwin", isDarkAppearance: true }),
-    ).toBe("dock-icon-dark.png");
+    ).toBe("dock-icon.png");
   });
 
   it("keeps Beta's explicit default choice distinct from its blue bundle artwork", () => {

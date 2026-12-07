@@ -6,7 +6,7 @@
 // Layer: profiles app route.
 
 import { ImageResponse } from "next/og";
-import { SYNARA_LOGO_PATHS } from "@synara/profile-ui/logo";
+import { SYNARA_LOGO_PATHS, SYNARA_LOGO_VIEW_BOX } from "@synara/profile-ui/logo";
 import { handleFromParam } from "../../../../lib/handleParam";
 import { drawableAvatar } from "../../../../lib/imageAvatar";
 import { imageFonts } from "../../../../lib/imageFonts";
@@ -70,7 +70,7 @@ export async function GET(request: Request, { params }: Params) {
 
 function SynaraMark({ edge, color }: { edge: number; color: string }) {
   return (
-    <svg viewBox="0 0 470 504" width={edge} height={Math.round(edge * (504 / 470))} fill="none">
+    <svg viewBox={SYNARA_LOGO_VIEW_BOX} width={edge} height={edge} fill="none">
       {SYNARA_LOGO_PATHS.map((path) => (
         <path key={path} d={path} fill={color} />
       ))}

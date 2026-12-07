@@ -516,6 +516,64 @@ it.each(["global", "project"] as const)(
 );
 
 it.each([
+  ["no managed block", {}, undefined],
+  [
+    "a leftover managed block",
+    { synara: { url: "http://127.0.0.1:48123/mcp" } },
+    { mcp_servers: { synara: { enabled: false } } },
+  ],
+] as const)(
+  "starts a bare Codex thread without Synara MCP (%s)",
+  async (_label, mcpServers, expectedConfig) => {
+    const fake = createSyntheticCodexAppServer({ mcpServers });
+    const endpoint = "http://127.0.0.1:48123/mcp";
+    const connectionForThread = vi.fn(() => ({ url: endpoint, bearerToken: "lease" }));
+    const { manager } = createSyntheticCodexManager(fake, undefined, {
+      endpointUrl: () => endpoint,
+      acquireSessionLease: (threadId, input) =>
+        acquireAgentGatewaySessionLease(
+          { connectionForThread, revokeSessionToken: () => {} },
+          threadId,
+          "codex",
+          input ?? AGENT_GATEWAY_NO_CAPABILITIES,
+        ),
+    });
+    const cwd = mkdtempSync(path.join(os.tmpdir(), "synara-codex-bare-"));
+    try {
+      await manager.startSession({
+        threadId: asThreadId("bare-thread"),
+        provider: "codex",
+        cwd,
+        runtimeMode: "full-access",
+        agentGatewayCapabilityInput: { enableComputerControl: false, bareMode: true },
+      });
+      // No gateway credential, and the only config sent switches a leftover
+      // shared-overlay block off for this thread.
+      expect(connectionForThread).not.toHaveBeenCalled();
+      const start = fake.requests.find((request) => request.method === "thread/start");
+      expect(start?.params?.config).toEqual(expectedConfig);
+    } finally {
+      await manager.stopAll();
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  },
+);
+
+it.each(["default", "plan"] as const)(
+  "gives a bare %s collaboration mode no Synara tool policy",
+  (interactionMode) => {
+    const instructions = buildCodexCollaborationMode({
+      interactionMode,
+      enableComputerControl: false,
+      bareMode: true,
+    })!.settings.developer_instructions;
+    expect(instructions).not.toContain(SYNARA_HARNESS_POLICY_MARKER);
+    expect(instructions).not.toContain("mcp__synara__");
+    expect(instructions.length).toBeGreaterThan(0);
+  },
+);
+
+it.each([
   "supported",
   "unsupported",
   "stays-loaded",

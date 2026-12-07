@@ -238,6 +238,8 @@ interface CodexSessionContext {
   readonly autoApproveSynaraTools?: boolean;
   readonly enableComputerControl?: boolean;
   readonly eagerComputerTools?: boolean;
+  /** Bare mode: no Synara MCP server or gateway policy reaches this runtime. */
+  readonly bareMode?: boolean;
   gatewaySessionLease?: AgentGatewaySessionLease;
   /** Set once this runtime's bearer is permanently fenced to a terminal turn. */
   gatewayCredentialRetired?: boolean;
@@ -735,10 +737,13 @@ const CODEX_MODE_INSTRUCTIONS = {
   plan: {
     base: CODEX_PLAN_MODE_DEVELOPER_INSTRUCTIONS,
     computer: CODEX_PLAN_MODE_INSTRUCTIONS + CODEX_COMPUTER_GATEWAY_INSTRUCTIONS,
+    // Bare mode keeps only the collaboration-mode switch, no Synara tool policy.
+    bare: CODEX_PLAN_MODE_INSTRUCTIONS,
   },
   default: {
     base: CODEX_DEFAULT_MODE_DEVELOPER_INSTRUCTIONS,
     computer: CODEX_DEFAULT_MODE_INSTRUCTIONS + CODEX_COMPUTER_GATEWAY_INSTRUCTIONS,
+    bare: CODEX_DEFAULT_MODE_INSTRUCTIONS,
   },
 };
 
@@ -771,8 +776,13 @@ function mapCodexRuntimeMode(runtimeMode: RuntimeMode): {
   }
 }
 
+/** Thread config that disables a leftover managed Synara MCP block (bare mode). */
+type CodexBareThreadConfig = {
+  mcp_servers: Record<string, { enabled: false }>;
+};
+
 interface CodexThreadSessionOverrides {
-  readonly config?: ReturnType<typeof buildCodexMcpThreadConfig>;
+  readonly config?: ReturnType<typeof buildCodexMcpThreadConfig> | CodexBareThreadConfig;
   readonly model: string | null;
   readonly serviceTier?: string;
   readonly cwd: string;
@@ -977,6 +987,8 @@ function buildCodexInitializeParams() {
 
 export function buildCodexCollaborationMode(input: {
   readonly enableComputerControl?: boolean;
+  /** Bare mode: mode instructions only, without the Synara gateway/browser policy. */
+  readonly bareMode?: boolean;
   readonly interactionMode?: ProviderInteractionMode;
   readonly model?: string;
   readonly effort?: string;
@@ -1002,7 +1014,11 @@ export function buildCodexCollaborationMode(input: {
       model,
       reasoning_effort: input.effort ?? "medium",
       developer_instructions:
-        input.enableComputerControl === true ? instructions.computer : instructions.base,
+        input.bareMode === true
+          ? instructions.bare
+          : input.enableComputerControl === true
+            ? instructions.computer
+            : instructions.base,
     },
   };
 }
@@ -1300,10 +1316,11 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
   private readonly agentGatewayMcp:
     | {
         readonly endpointUrl: () => string;
+        /** Returns no lease for a bare-mode capability input. */
         readonly acquireSessionLease: (
           threadId: ThreadId,
           capabilityInput?: AgentGatewayCapabilityInput,
-        ) => AgentGatewaySessionLease;
+        ) => AgentGatewaySessionLease | undefined;
       }
     | undefined;
   private readonly spawnAppServer: typeof spawnCodexAppServer;
@@ -1349,6 +1366,36 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
     });
     return buildCodexMcpThreadConfig({ ...connection, connectors });
   }
+
+  /**
+   * Bare mode's per-thread config. The shared overlay `config.toml` can still carry the
+   * `[mcp_servers.synara]` block another session wrote; Codex deep-merges thread config
+   * into it, so `enabled = false` turns it off for this thread without touching the file
+   * other sessions read. Only sent when the block exists: an entry with no transport is
+   * invalid. The user's own MCP servers are left alone.
+   */
+  private async bareThreadConfig(
+    context: CodexSessionContext,
+  ): Promise<CodexBareThreadConfig | undefined> {
+    try {
+      const response = this.readObject(
+        await this.sendRequest(context, "config/read", {
+          includeLayers: false,
+          cwd: context.session.cwd,
+        }),
+      );
+      const configured = this.readObject(this.readObject(response, "config"), "mcp_servers") ?? {};
+      return Object.hasOwn(configured, SYNARA_MCP_SERVER_NAME)
+        ? { mcp_servers: { [SYNARA_MCP_SERVER_NAME]: { enabled: false } } }
+        : undefined;
+    } catch (error) {
+      if (!this.isContextRoutable(context)) throw error;
+      // Without a credential the leftover endpoint rejects every call, so no Synara
+      // tool runs either way; Codex may only list the server as failing.
+      log.warn("Codex configuration could not be read; bare session keeps the overlay as is");
+      return undefined;
+    }
+  }
   constructor(
     services?: ServiceMap.ServiceMap<never>,
     options?: {
@@ -1358,7 +1405,7 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
         readonly acquireSessionLease: (
           threadId: ThreadId,
           capabilityInput?: AgentGatewayCapabilityInput,
-        ) => AgentGatewaySessionLease;
+        ) => AgentGatewaySessionLease | undefined;
       };
       readonly spawnAppServer?: typeof spawnCodexAppServer;
       readonly teardownProcessTree?: typeof teardownProviderProcessTree;
@@ -1386,13 +1433,17 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
   private async buildSessionProcessEnv(
     codexOptions: CodexDiscoveryOptions | undefined,
     expectedCodexContinuationGeneration = codexOptions?.expectedCodexContinuationGeneration,
+    bareMode = false,
   ) {
     const processEnvInput = {
       ...codexProcessEnvInputForOptions(codexOptions),
       ...(expectedCodexContinuationGeneration
         ? { expectedSharedContinuationGeneration: expectedCodexContinuationGeneration }
         : {}),
-      ...(this.agentGatewayMcp
+      // Bare mode appends nothing. The overlay config is shared per Codex home and
+      // keeps a block an earlier session wrote, so bareThreadConfig also disables
+      // that block for this thread only.
+      ...(this.agentGatewayMcp && !bareMode
         ? {
             appendConfigToml: buildCodexMcpConfigToml(this.agentGatewayMcp.endpointUrl(), "thread"),
           }
@@ -1508,6 +1559,9 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
           ? { expectedSharedContinuationGeneration: input.expectedCodexContinuationGeneration }
           : {}),
       });
+      // Bare mode: the lease helper returns none, so no gateway credential, thread MCP
+      // config or gateway policy reaches this runtime.
+      const bareMode = input.agentGatewayCapabilityInput.bareMode === true;
       gatewaySessionLease = this.agentGatewayMcp?.acquireSessionLease(
         threadId,
         input.agentGatewayCapabilityInput,
@@ -1515,6 +1569,7 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
       const processLaunch = await this.buildSessionProcessEnv(
         normalizedCodexOptions,
         input.expectedCodexContinuationGeneration,
+        bareMode,
       );
       const launchAuthFingerprint = processLaunch.authFingerprint;
       const child = this.spawnAppServer({
@@ -1526,6 +1581,7 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
 
       context = {
         autoApproveSynaraTools: input.autoApproveSynaraTools === true,
+        ...(bareMode ? { bareMode: true } : {}),
         ...(input.serviceTier !== undefined ? { serviceTier: input.serviceTier } : {}),
         enableComputerControl:
           gatewaySessionLease !== undefined &&
@@ -1586,7 +1642,9 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
           : undefined,
         gatewaySessionLease
           ? this.gatewayThreadConfig(context, gatewaySessionLease.connection)
-          : undefined,
+          : bareMode
+            ? this.bareThreadConfig(context)
+            : undefined,
         this.registerSynaraSkillsRoot(context),
         // Account data is needed for the model selection below. Model discovery
         // itself stays out of session startup and uses ProviderDiscoveryService.
@@ -1869,6 +1927,7 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
     }
     const collaborationMode = buildCodexCollaborationMode({
       enableComputerControl: context.enableComputerControl === true,
+      ...(context.bareMode === true ? { bareMode: true } : {}),
       ...(input.interactionMode !== undefined ? { interactionMode: input.interactionMode } : {}),
       ...(normalizedModel !== undefined ? { model: normalizedModel } : {}),
       ...(input.effort !== undefined ? { effort: input.effort } : {}),
@@ -2578,12 +2637,15 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
       // A fork carries the same computer-control fact a start does, so the
       // forked runtime leases like-for-like capabilities instead of dropping
       // `computer:control` at the fork boundary.
+      const bareMode = input.bareMode === true;
       gatewaySessionLease = this.agentGatewayMcp?.acquireSessionLease(threadId, {
         enableComputerControl: input.enableComputerControl === true,
+        ...(bareMode ? { bareMode: true } : {}),
       });
       const processLaunch = await this.buildSessionProcessEnv(
         normalizedCodexOptions,
         input.expectedCodexContinuationGeneration,
+        bareMode,
       );
       signal?.throwIfAborted();
       const launchAuthFingerprint = processLaunch.authFingerprint;
@@ -2598,6 +2660,7 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
 
       context = {
         ...(gatewaySessionLease ? { gatewaySessionLease } : {}),
+        ...(bareMode ? { bareMode: true } : {}),
         enableComputerControl:
           gatewaySessionLease !== undefined && input.enableComputerControl === true,
         ...(input.lifecycleGeneration !== undefined
@@ -2682,10 +2745,13 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
         }
         lastTurnId = lastTurn?.id;
       }
+      const bareConfig = bareMode ? await this.bareThreadConfig(context) : undefined;
       const forkParams = {
         ...(gatewaySessionLease
           ? { config: await this.gatewayThreadConfig(context, gatewaySessionLease.connection) }
-          : {}),
+          : bareConfig
+            ? { config: bareConfig }
+            : {}),
         threadId: sourceProviderThreadId,
         ...(snapshot ? { path: snapshot.snapshotPath } : {}),
         excludeTurns: true,
@@ -3259,6 +3325,8 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
       replacement = this.agentGatewayMcp.acquireSessionLease(threadId, {
         enableComputerControl: context.enableComputerControl === true,
       });
+      // Only a gateway session is renewed; a bare session never holds a lease.
+      if (!replacement) return false;
       const resumed = this.readObject(
         await this.sendThreadOpenRequest(context, "thread/resume", {
           threadId: providerThreadId,

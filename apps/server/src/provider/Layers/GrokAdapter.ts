@@ -346,6 +346,8 @@ interface PendingUserInput {
 interface GrokSessionContext {
   harnessPolicyDelivered?: boolean;
   readonly enableComputerControl?: boolean;
+  /** Bare mode: no gateway lease (no Synara MCP server) and no harness policy text. */
+  readonly bareMode?: boolean;
   readonly gatewaySessionLease?: AgentGatewaySessionLease;
   readonly threadId: ThreadId;
   readonly lifecycleGeneration?: string;
@@ -1179,11 +1181,12 @@ export function makeGrokAdapter(
             // initialize.clientCapabilities. Re-send this on load/resume so a
             // reconnected session keeps the Plan-mode write gate.
             sessionMeta: GROK_SESSION_META,
-            ...(agentGatewayCredentials
+            // No lease (bare mode) means no Synara MCP server for this session.
+            ...(agentGatewayCredentials && gatewaySessionLease
               ? {
                   buildMcpServers: (initializeResult) =>
                     buildAcpSynaraMcpServers({
-                      connection: gatewaySessionLease!.connection,
+                      connection: gatewaySessionLease.connection,
                       initializeResult,
                       stdioProxy: agentGatewayCredentials.stdioProxy,
                     }),
@@ -1421,6 +1424,7 @@ export function makeGrokAdapter(
 
           ctx = {
             enableComputerControl: input.enableComputerControl === true,
+            ...(input.bareMode === true ? { bareMode: true } : {}),
             threadId: input.threadId,
             ...(gatewaySessionLease ? { gatewaySessionLease } : {}),
             ...(input.lifecycleGeneration !== undefined

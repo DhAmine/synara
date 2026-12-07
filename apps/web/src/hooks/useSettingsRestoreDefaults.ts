@@ -227,6 +227,9 @@ export function useSettingsRestoreDefaults({
     ...(settings.gitAttributionEnabled !== defaults.gitAttributionEnabled
       ? ["settings:addSynaraAttribution"]
       : []),
+    ...(settings.defaultBareMode !== defaults.defaultBareMode
+      ? ["settings:bareMode_newThreadsStartBare"]
+      : []),
     ...(settings.customCodexModels.length > 0 ||
     settings.customClaudeModels.length > 0 ||
     settings.customCursorModels.length > 0 ||

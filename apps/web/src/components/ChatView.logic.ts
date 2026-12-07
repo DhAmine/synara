@@ -874,6 +874,7 @@ export function buildLocalDraftThread(
     activities: [],
     proposedPlans: [],
     ...(draftThread.goal ? { goal: draftThread.goal } : {}),
+    ...(draftThread.bareMode !== undefined ? { bareMode: draftThread.bareMode } : {}),
   };
 }
 

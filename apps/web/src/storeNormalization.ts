@@ -202,6 +202,7 @@ export function threadShellsEqual(left: ThreadShell | undefined, right: ThreadSh
     (left.subagentAgentId ?? null) === (right.subagentAgentId ?? null) &&
     (left.subagentNickname ?? null) === (right.subagentNickname ?? null) &&
     (left.subagentRole ?? null) === (right.subagentRole ?? null) &&
+    (left.bareMode ?? null) === (right.bareMode ?? null) &&
     (left.forkSourceThreadId ?? null) === (right.forkSourceThreadId ?? null) &&
     (left.sidechatSourceThreadId ?? null) === (right.sidechatSourceThreadId ?? null) &&
     // The context never changes after creation; its URL identifies the item.
@@ -2002,6 +2003,7 @@ export function normalizeThreadFromReadModel(
     (previous.subagentAgentId ?? null) === (incoming.subagentAgentId ?? null) &&
     (previous.subagentNickname ?? null) === (incoming.subagentNickname ?? null) &&
     (previous.subagentRole ?? null) === (incoming.subagentRole ?? null) &&
+    (previous.bareMode ?? null) === (incoming.bareMode ?? null) &&
     previous.envMode === (incoming.envMode ?? "local") &&
     previous.branch === resolvedBranch &&
     previous.worktreePath === nextWorktreePath &&
@@ -2071,6 +2073,7 @@ export function normalizeThreadFromReadModel(
     subagentAgentId: incoming.subagentAgentId ?? null,
     subagentNickname: incoming.subagentNickname ?? null,
     subagentRole: incoming.subagentRole ?? null,
+    bareMode: incoming.bareMode ?? null,
     envMode: incoming.envMode ?? "local",
     branch: resolvedBranch,
     worktreePath: nextWorktreePath,
@@ -2246,6 +2249,7 @@ export function normalizeThreadShellSnapshot(
     subagentAgentId: incoming.subagentAgentId ?? null,
     subagentNickname: incoming.subagentNickname ?? null,
     subagentRole: incoming.subagentRole ?? null,
+    bareMode: incoming.bareMode ?? null,
     forkSourceThreadId: incoming.forkSourceThreadId ?? null,
     sidechatSourceThreadId: incoming.sidechatSourceThreadId ?? null,
     sidechatContext: incoming.sidechatContext ?? null,

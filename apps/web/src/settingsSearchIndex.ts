@@ -178,6 +178,7 @@ export const ROW_EXTRA_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
   ],
   "setting-synara-attribution": ["settings:addsCreatedWithSynaraToTheEndOfPullRequests2"],
   "setting-saved-model-slugs": ["settings:addCustomModelSlugsForSupportedProvidersCustomModel"],
+  "setting-default-bare-mode": ["settings:bareMode_searchKeywords"],
   "setting-keep-synara-responsive": [
     "settings:lowerAgentCPUSchedulingPriorityPerformanceLoadNiceResponsiveness",
   ],

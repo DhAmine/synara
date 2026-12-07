@@ -22,6 +22,7 @@ import {
   findModelInRegistry,
   getPiSupportedThinkingOptions,
   buildPiAgentGatewayCustomTools,
+  buildPiTurnPrompt,
   piInstalledGatewayToolNames,
   makePiBashProcessSupervisor,
   makePiExtensionModeCoordinator,
@@ -250,6 +251,18 @@ describe("Pi extension mode in-flight reservations", () => {
 });
 
 describe("Pi native Synara gateway tools", () => {
+  it("sends a bare session's prompt without Synara host context", () => {
+    const bare = { bareMode: true };
+    expect(buildPiTurnPrompt(bare, { text: "hi", gatewayControlAvailable: false })).toBe("hi");
+    expect(buildPiTurnPrompt(bare, { text: "again", gatewayControlAvailable: false })).toBe(
+      "again",
+    );
+    // Contrast: an ordinary session gets the host-context block on its first turn.
+    expect(buildPiTurnPrompt({}, { text: "hi", gatewayControlAvailable: false })).toContain(
+      "<synara_host_context>",
+    );
+  });
+
   it("uses canonical MCP schemas and keeps same-cwd thread tokens distinct", async () => {
     const requests: Array<{ readonly token: string | null; readonly body: any }> = [];
     const fetch = async (_input: string | URL | Request, init?: RequestInit) => {

@@ -167,7 +167,15 @@ export function tryDecodeProjectionThreadShellRowFast(
   const createBranchFlowCompleted = asFiniteNumber(row.createBranchFlowCompleted);
   const isPinned = asFiniteNumber(row.isPinned);
   const isProjectImport = asFiniteNumber(row.isProjectImport);
+  const rawBareMode = row.bareMode;
+  const bareMode =
+    rawBareMode === null || rawBareMode === undefined
+      ? null
+      : rawBareMode === 0 || rawBareMode === 1
+        ? rawBareMode
+        : FAST_DECODE_FALLBACK;
   if (
+    bareMode === FAST_DECODE_FALLBACK ||
     branch === FAST_DECODE_FALLBACK ||
     worktreePath === FAST_DECODE_FALLBACK ||
     workingDirectory === FAST_DECODE_FALLBACK ||
@@ -304,6 +312,7 @@ export function tryDecodeProjectionThreadShellRowFast(
     runtimeMode: runtimeMode as RuntimeMode,
     interactionMode: interactionMode as ProviderInteractionMode,
     envMode: envMode as ThreadEnvironmentMode,
+    bareMode,
     branch,
     worktreePath,
     workingDirectory,

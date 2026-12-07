@@ -644,6 +644,9 @@ export const AppSettingsSchema = Schema.Struct({
   // Server-backed: end the description of a pull request Synara creates with a
   // "Created with Synara" link.
   gitAttributionEnabled: Schema.Boolean.pipe(withDefaults(() => true)),
+  // Server-backed (lean build only): new threads run their agent without
+  // Synara tools, MCP servers, or host instructions unless the thread overrides it.
+  defaultBareMode: Schema.Boolean.pipe(withDefaults(() => false)),
   uiFontFamily: Schema.String.check(Schema.isMaxLength(256)).pipe(withDefaults(() => "")),
   defaultProvider: PersistedProviderKind.pipe(withDefaults(() => "codex" as const)),
   // Local-only: the account (provider instance) of `defaultProvider` that new chats
@@ -1754,6 +1757,7 @@ export function serverSettingsToAppSettings(settings: ServerSettingsView): Parti
     sourceControlWritingStyle: settings.sourceControlWritingStyle,
     sourceControlCustomInstructions: settings.sourceControlCustomInstructions,
     gitAttributionEnabled: settings.gitAttributionEnabled,
+    defaultBareMode: settings.defaultBareMode,
     onboardingCompletedAt: settings.onboardingCompletedAt ?? null,
   };
 }
@@ -1898,6 +1902,9 @@ export function appSettingsPatchToServerSettingsPatch(
   }
   if (hasOwn(patch, "gitAttributionEnabled")) {
     serverPatch.gitAttributionEnabled = Boolean(patch.gitAttributionEnabled);
+  }
+  if (hasOwn(patch, "defaultBareMode")) {
+    serverPatch.defaultBareMode = Boolean(patch.defaultBareMode);
   }
   if (
     hasOwn(patch, "textGenerationModel") ||

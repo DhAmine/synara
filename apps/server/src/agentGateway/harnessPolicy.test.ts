@@ -47,6 +47,17 @@ describe("Synara harness policy", () => {
     assert.isNull(takeSynaraHarnessPolicyTextPartForProviderSession(partState, input));
   });
 
+  it("never delivers host context to a bare session", () => {
+    const state = { bareMode: true };
+    assert.isNull(takeSynaraHarnessPolicyForSession(state, { gatewayControlAvailable: true }));
+    assert.isNull(
+      takeSynaraHarnessPolicyTextPartForProviderSession(state, {
+        provider: "cursor",
+        scopedGatewayConnectionAvailable: true,
+      }),
+    );
+  });
+
   it("keeps OpenCode and Pi identity-only until scoped setup succeeds", () => {
     for (const provider of ["opencode", "pi"] as const) {
       const text =

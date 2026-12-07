@@ -44,6 +44,7 @@ import {
 import { isSidechatThread } from "@synara/shared/sidechatThread";
 import { autoRuntimeModeSelectionIssue } from "@synara/shared/runtimeMode";
 import { isGroupContainerKind } from "@synara/shared/projectContainers";
+import { LEAN_FEATURES } from "@synara/shared/leanFeatures";
 import { providerSupportsNativeTurnSteering } from "@synara/shared/providerMetadata";
 import {
   collectTailTurnIds,
@@ -1505,6 +1506,9 @@ const decideCommand = Effect.fn("decideOrchestrationCommand")(function* ({
           runtimeMode: command.runtimeMode,
           interactionMode: command.interactionMode,
           ...resolveCreatedThreadWorkspaceMetadata(project.kind, command),
+          ...(command.bareMode !== undefined && command.bareMode !== null
+            ? { bareMode: command.bareMode }
+            : {}),
           createBranchFlowCompleted: isGroupContainerKind(project.kind)
             ? false
             : command.createBranchFlowCompleted,
@@ -1564,6 +1568,8 @@ const decideCommand = Effect.fn("decideOrchestrationCommand")(function* ({
       yield* validateAutoRuntimeMode(command, command.modelSelection, command.runtimeMode);
 
       let sourceProvider = remote ? command.sourceProvider : command.modelSelection.provider;
+      // A remote source thread is not in this read model, so it has no bare-mode choice to keep.
+      let sourceBareMode: boolean | null | undefined;
       if (remote) {
         if (project.kind !== undefined && project.kind !== "project") {
           return yield* new OrchestrationCommandInvariantError({
@@ -1578,6 +1584,7 @@ const decideCommand = Effect.fn("decideOrchestrationCommand")(function* ({
           threadId: command.sourceThreadId,
         });
         sourceProvider = sourceThread.modelSelection.provider;
+        sourceBareMode = sourceThread.bareMode;
         if (sourceThread.projectId !== command.projectId) {
           return yield* new OrchestrationCommandInvariantError({
             commandType: command.type,
@@ -1608,6 +1615,8 @@ const decideCommand = Effect.fn("decideOrchestrationCommand")(function* ({
           runtimeMode: command.runtimeMode,
           interactionMode: command.interactionMode,
           ...resolveCreatedThreadWorkspaceMetadata(project.kind, command),
+          // A handoff, fork or sidechat keeps its source's explicit bare-mode choice.
+          ...(typeof sourceBareMode === "boolean" ? { bareMode: sourceBareMode } : {}),
           createBranchFlowCompleted: isGroupContainerKind(project.kind)
             ? false
             : command.createBranchFlowCompleted,
@@ -1714,6 +1723,10 @@ const decideCommand = Effect.fn("decideOrchestrationCommand")(function* ({
           runtimeMode: command.runtimeMode,
           interactionMode: command.interactionMode,
           ...resolveCreatedThreadWorkspaceMetadata(project.kind, command),
+          // A handoff, fork or sidechat keeps its source's explicit bare-mode choice.
+          ...(typeof sourceThread.bareMode === "boolean"
+            ? { bareMode: sourceThread.bareMode }
+            : {}),
           createBranchFlowCompleted: isGroupContainerKind(project.kind)
             ? false
             : command.createBranchFlowCompleted,
@@ -2043,6 +2056,12 @@ const decideCommand = Effect.fn("decideOrchestrationCommand")(function* ({
           });
         }
       }
+      if (command.bareMode === true && !LEAN_FEATURES.bareMode) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: "Bare mode is not available in this build.",
+        });
+      }
       const project = readModel.projects.find((candidate) => candidate.id === thread.projectId);
       // Provider-native threads: see thread.create — the selection mirrors the
       // provider's own subagent, so the Auto-mode capability check doesn't apply.
@@ -2088,6 +2107,9 @@ const decideCommand = Effect.fn("decideOrchestrationCommand")(function* ({
             ? { modelSelection: command.modelSelection }
             : {}),
           ...resolveThreadWorkspaceMetadataPatch(project?.kind, command, thread),
+          // Session-level: the provider command reactor restarts the session with the
+          // new tool set before the thread's next turn (never under a live turn).
+          ...(command.bareMode !== undefined ? { bareMode: command.bareMode } : {}),
           ...(command.isPinned !== undefined ? { isPinned: command.isPinned } : {}),
           ...(command.isSettled !== undefined
             ? { settledAt: command.isSettled ? occurredAt : null }

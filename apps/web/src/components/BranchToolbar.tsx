@@ -8,7 +8,7 @@ import type {
   ThreadId,
   RuntimeMode,
 } from "@synara/contracts";
-import { ChevronDownIcon, WorktreeIcon } from "~/lib/icons";
+import { ChevronDownIcon, CircleDashedIcon, WorktreeIcon } from "~/lib/icons";
 import { HiOutlineHandRaised } from "react-icons/hi2";
 import { CentralIcon } from "~/lib/central-icons";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
@@ -61,6 +61,8 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "./ui/menu";
+import { Toggle } from "./ui/toggle";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import type { ThreadWorkspacePatch } from "../types";
 import { useTranslation } from "~/i18n";
 
@@ -149,6 +151,12 @@ export interface RuntimeUsageControlsProps {
   // control is relocated outside the composer footer (which provides the
   // @container the responsive sr-only fallback depends on).
   hideLabel?: boolean | undefined;
+  /** Lean bare mode for this thread (resolved: explicit value, else app default). */
+  bareMode?: boolean | undefined;
+  /** Shows the bare toggle when set. A change applies from the next turn. */
+  onBareModeChange?: ((bareMode: boolean) => void) | undefined;
+  /** A turn is running; the toggle still works but takes effect next turn. */
+  bareModeAppliesNextTurn?: boolean | undefined;
 }
 
 export function RuntimeUsageControls({
@@ -160,6 +168,9 @@ export function RuntimeUsageControls({
   onRuntimeModeChange,
   className,
   hideLabel: hideLabelProp,
+  bareMode,
+  onBareModeChange,
+  bareModeAppliesNextTurn,
 }: RuntimeUsageControlsProps) {
   const { t } = useTranslation();
 
@@ -261,6 +272,35 @@ export function RuntimeUsageControls({
             </MenuRadioGroup>
           </ComposerPickerMenuPopup>
         </Menu>
+      ) : null}
+      {onBareModeChange ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Toggle
+                size="xs"
+                variant="default"
+                className={cn(
+                  "h-7 min-w-0 shrink-0 gap-1.5 px-2 text-muted-foreground data-pressed:text-foreground [&_svg]:mx-0",
+                  COMPOSER_PICKER_TRIGGER_TEXT_CLASS_NAME,
+                )}
+                pressed={bareMode === true}
+                onPressedChange={(pressed) => onBareModeChange(pressed)}
+                aria-label={t("common:bareMode_tooltip")}
+              />
+            }
+          >
+            <CircleDashedIcon className="size-3.5 shrink-0" />
+            <span className={cn("truncate", hideLabel ? "sr-only" : "@max-[480px]:sr-only")}>
+              {t("common:bareMode_label")}
+            </span>
+          </TooltipTrigger>
+          <TooltipPopup>
+            {bareModeAppliesNextTurn
+              ? t("common:bareMode_tooltipNextTurn")
+              : t("common:bareMode_tooltip")}
+          </TooltipPopup>
+        </Tooltip>
       ) : null}
     </div>
   );

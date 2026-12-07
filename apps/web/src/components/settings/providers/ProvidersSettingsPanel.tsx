@@ -1,7 +1,8 @@
 // FILE: ProvidersSettingsPanel.tsx
 // Purpose: Settings → Providers. The drag-sortable Agents list with enablement, picker
-//          visibility, provider-wide CLI options, and updates; process priority; and
-//          provider update checks. Accounts live on the Accounts page.
+//          visibility, provider-wide CLI options, and updates; the bare-mode default
+//          (lean build); process priority; and provider update checks. Accounts live
+//          on the Accounts page.
 // Layer: Settings panel
 // Exports: ProvidersSettingsPanel, ProvidersSettingsPanelProps
 
@@ -11,6 +12,7 @@ import {
   type ProviderKind,
   type ServerProviderStatus,
 } from "@synara/contracts";
+import { LEAN_FEATURES } from "@synara/shared/leanFeatures";
 import {
   closestCenter,
   DndContext,
@@ -64,6 +66,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../../ui/coll
 import { DisclosureChevron } from "../../ui/DisclosureChevron";
 import { Switch } from "../../ui/switch";
 import { toastManager } from "../../ui/toast";
+import { BooleanSettingRow } from "../BooleanSettingRow";
 import { SettingResetButton, useSettingsRestoreSignal } from "../SettingControls";
 import {
   SettingsCard,
@@ -513,6 +516,22 @@ export function ProvidersSettingsPanel({
           ) : null}
         </SettingsSectionShell>
       </div>
+
+      {LEAN_FEATURES.bareMode ? (
+        <SettingsSection title="settings:bareMode_title">
+          <BooleanSettingRow
+            settings={settings}
+            defaults={defaults}
+            updateSettings={updateSettings}
+            id="setting-default-bare-mode"
+            settingKey="defaultBareMode"
+            title="settings:bareMode_newThreadsStartBare"
+            description="settings:bareMode_newThreadsStartBareDescription"
+            resetLabel="settings:bareMode_newThreadsStartBare"
+            ariaLabel="settings:bareMode_newThreadsStartBare"
+          />
+        </SettingsSection>
+      ) : null}
 
       <SettingsSection title="settings:performance">
         <SettingsRow

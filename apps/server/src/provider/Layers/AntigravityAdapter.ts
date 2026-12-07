@@ -222,6 +222,8 @@ interface PendingUserInput {
 interface AntigravitySessionContext {
   harnessPolicyDelivered?: boolean;
   readonly enableComputerControl?: boolean;
+  /** Bare mode: no gateway lease (no Synara MCP server) and no harness policy text. */
+  readonly bareMode?: boolean;
   readonly gatewaySessionLease?: AgentGatewaySessionLease;
   readonly threadId: ThreadId;
   readonly lifecycleGeneration?: string;
@@ -1176,6 +1178,7 @@ export function makeAntigravityAdapter(dependencies: AntigravityAdapterDependenc
 
           ctx = {
             enableComputerControl: input.enableComputerControl === true,
+            ...(input.bareMode === true ? { bareMode: true } : {}),
             ...(gatewaySessionLease ? { gatewaySessionLease } : {}),
             threadId: input.threadId,
             ...(input.lifecycleGeneration !== undefined

@@ -336,6 +336,8 @@ function toRuntimePayloadFromSession(
     readonly codexImportHome?: string;
     readonly enableComputerControl?: boolean;
     readonly autoApproveSynaraTools?: boolean;
+    /** Bare mode the session was started with, so recovery restarts it the same way. */
+    readonly bareMode?: boolean;
     /** Extra folders of a multi-folder project, so recovery restarts with the same grant. */
     readonly additionalDirectories?: ReadonlyArray<string>;
     readonly providerInstanceId?: string;
@@ -407,6 +409,7 @@ function toRuntimePayloadFromSession(
     ...(extra?.autoApproveSynaraTools !== undefined
       ? { autoApproveSynaraTools: extra.autoApproveSynaraTools }
       : {}),
+    ...(extra?.bareMode !== undefined ? { bareMode: extra.bareMode } : {}),
     ...(extra?.additionalDirectories !== undefined
       ? { additionalDirectories: [...extra.additionalDirectories] }
       : extra?.launchOptionsAuthoritative
@@ -483,6 +486,10 @@ function readPersistedAutoApproveSynaraTools(
   runtimePayload: ProviderRuntimeBinding["runtimePayload"],
 ): boolean {
   return runtimePayloadRecord(runtimePayload).autoApproveSynaraTools === true;
+}
+
+function readPersistedBareMode(runtimePayload: ProviderRuntimeBinding["runtimePayload"]): boolean {
+  return runtimePayloadRecord(runtimePayload).bareMode === true;
 }
 
 function readPersistedAdditionalDirectories(
@@ -1729,6 +1736,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
         readonly codexImportHome?: string;
         readonly enableComputerControl?: boolean;
         readonly autoApproveSynaraTools?: boolean;
+        readonly bareMode?: boolean;
         readonly additionalDirectories?: ReadonlyArray<string>;
         readonly providerInstanceId?: string;
         readonly lastRuntimeEvent?: string;
@@ -2778,6 +2786,8 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
             const persistedAdditionalDirectories = readPersistedAdditionalDirectories(
               binding.runtimePayload,
             );
+            // Recovery restarts a bare session bare; the binding keeps the flag.
+            const persistedBareMode = readPersistedBareMode(binding.runtimePayload);
             yield* validateAutoRuntimeMode(
               input.operation,
               resolved.instance.driver,
@@ -2786,6 +2796,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
             yield* ensureProviderEnabled(resolved.instance.driver, input.operation);
 
             const resumeStartInput = {
+              ...(persistedBareMode ? { bareMode: true } : {}),
               threadId,
               provider: resolved.instance.driver,
               providerInstanceId: resolved.instance.instanceId,
@@ -3462,11 +3473,16 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
                 ] === true;
               const { resumeCursor: _inputResumeCursor, ...adapterStartInput } = input;
               const effectiveProviderOptions = resolved.providerOptions;
-              const effectiveComputerControl =
-                input.enableComputerControl ??
-                (persistedBinding !== undefined && bindingMatchesResolvedInstance
-                  ? readPersistedComputerControl(persistedBinding.runtimePayload)
-                  : false);
+              // Bare mode comes only from this start's input: the reactor resolves
+              // it per start, and an omitted flag means "not bare" (no fallback to
+              // the persisted value, so turning bare off takes effect).
+              const effectiveBareMode = input.bareMode === true;
+              const effectiveComputerControl = effectiveBareMode
+                ? false
+                : (input.enableComputerControl ??
+                  (persistedBinding !== undefined && bindingMatchesResolvedInstance
+                    ? readPersistedComputerControl(persistedBinding.runtimePayload)
+                    : false));
               const effectiveAutoApproveSynaraTools =
                 input.autoApproveSynaraTools ??
                 (persistedBinding?.provider === input.provider
@@ -3490,6 +3506,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
                   providerInstanceId: resolved.instance.instanceId,
                   enableComputerControl: effectiveComputerControl,
                   autoApproveSynaraTools: effectiveAutoApproveSynaraTools,
+                  ...(effectiveBareMode ? { bareMode: true } : {}),
                   lifecycleGeneration: lease.generation,
                   ...(resolved.modelSelection !== undefined
                     ? { modelSelection: resolved.modelSelection }
@@ -3601,6 +3618,13 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
                     providerInstanceId: resolved.instance.instanceId,
                     enableComputerControl: effectiveComputerControl,
                     autoApproveSynaraTools: effectiveAutoApproveSynaraTools,
+                    // Write the flag when bare, and write `false` over a persisted
+                    // `true` so recovery does not bring a non-bare session back bare.
+                    ...(effectiveBareMode ||
+                    (persistedBinding !== undefined &&
+                      readPersistedBareMode(persistedBinding.runtimePayload))
+                      ? { bareMode: effectiveBareMode }
+                      : {}),
                     additionalDirectories: input.additionalDirectories ?? [],
                     lifecycleGeneration: lease.generation,
                     launchOptionsAuthoritative: true,
@@ -3718,6 +3742,8 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
               const previousAdditionalDirectories = readPersistedAdditionalDirectories(
                 persistedBinding.runtimePayload,
               );
+              // Restoring brings back the exact previous session, bare or not.
+              const previousBareMode = readPersistedBareMode(persistedBinding.runtimePayload);
               // The recycled flag is a (value, generation) pair with the restored
               // lifecycle generation, not the old bool alone: when the failed
               // replacement turn carried an explicit computer-control value, that
@@ -3766,6 +3792,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
                           ...(restoredAutoApproveSynaraTools
                             ? { autoApproveSynaraTools: true }
                             : {}),
+                          ...(previousBareMode ? { bareMode: true } : {}),
                           ...(previousAdditionalDirectories.length > 0
                             ? { additionalDirectories: previousAdditionalDirectories }
                             : {}),
@@ -4117,6 +4144,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
                 // must land here or resumeSession re-leases without it.
                 ...(input.enableComputerControl ? { enableComputerControl: true } : {}),
                 ...(input.autoApproveSynaraTools ? { autoApproveSynaraTools: true } : {}),
+                ...(input.bareMode ? { bareMode: true } : {}),
                 additionalDirectories: input.additionalDirectories ?? [],
                 lastRuntimeEvent: "provider.thread.forked",
                 lastRuntimeEventAt: new Date().toISOString(),
@@ -4151,6 +4179,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
                 // The fork writes the thread's first binding row, so the flag
                 // must land here or resumeSession re-leases without it.
                 ...(input.enableComputerControl ? { enableComputerControl: true } : {}),
+                ...(input.bareMode ? { bareMode: true } : {}),
                 lastRuntimeEvent: "provider.thread.forked",
                 lastRuntimeEventAt: forkedAt,
                 launchOptionsAuthoritative: true,
@@ -5594,6 +5623,16 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
         }),
       );
 
+    const getSessionBareMode: NonNullable<ProviderServiceShape["getSessionBareMode"]> = (
+      threadId,
+    ) =>
+      directory.getBinding(threadId).pipe(
+        Effect.map((bindingOption) => {
+          const binding = Option.getOrUndefined(bindingOption);
+          return binding ? readPersistedBareMode(binding.runtimePayload) : undefined;
+        }),
+      );
+
     stopIdleRuntimeSession = (threadId, generation, cleanupStarted = false) => {
       const stopEffect = Effect.gen(function* () {
         if (!isRuntimeIdleGenerationCurrent(threadId, generation)) {
@@ -6298,6 +6337,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
       withRuntimeSessionStopTarget,
       hasLiveRuntimeTasks,
       getSessionAdditionalDirectories,
+      getSessionBareMode,
       clearSessionResumeCursor,
       listSessions,
       listRetainedSessions,

@@ -6,6 +6,7 @@ import {
   acquireAgentGatewaySessionLease,
   AGENT_GATEWAY_NO_CAPABILITIES,
   agentGatewayCapabilitiesFor,
+  captureAgentGatewayCapabilityInput,
   releaseAgentGatewaySessionLeaseOnInterrupt,
   startAgentGatewaySessionLeaseExitWatcher,
   withAgentGatewayTurnCancellation,
@@ -258,6 +259,31 @@ describe("AgentGatewaySessionLease", () => {
 
     expect(revokeSessionToken).toHaveBeenCalledOnce();
     expect(revokeSessionToken).toHaveBeenCalledWith("gateway-token");
+  });
+
+  it("issues no gateway connection for a bare session", () => {
+    const connectionForThread = vi.fn(() => ({
+      url: "http://127.0.0.1:48123/mcp",
+      bearerToken: "bare-token",
+    }));
+    const lease = acquireAgentGatewaySessionLease(
+      { connectionForThread, revokeSessionToken: vi.fn() },
+      ThreadId.makeUnsafe("thread-bare"),
+      "pi",
+      { bareMode: true, enableComputerControl: true },
+    );
+
+    expect(lease).toBeUndefined();
+    expect(connectionForThread).not.toHaveBeenCalled();
+    // A captured input (used by later re-leases, e.g. Pi credential renewal) stays bare.
+    expect(
+      captureAgentGatewayCapabilityInput({
+        bareMode: true,
+        enableComputerControl: false,
+        // Extra start-input fields are dropped from the capture.
+        ...({ threadId: "thread-bare" } as object),
+      }),
+    ).toEqual({ enableComputerControl: false, bareMode: true });
   });
 
   it("derives the computer capability from the switch bool in the session start input", () => {

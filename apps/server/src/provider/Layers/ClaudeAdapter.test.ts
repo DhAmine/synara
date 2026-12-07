@@ -1109,6 +1109,41 @@ describe("ClaudeAdapterLive", () => {
     );
   });
 
+  it.effect("starts a bare session like the stock CLI: no Synara MCP, agents or prompt", () => {
+    const gateway = makeGatewayCredentialsHarness();
+    const harness = makeMultiQueryHarness({ gatewayCredentials: gateway.credentials });
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      yield* adapter.startSession({
+        threadId: THREAD_ID,
+        provider: "claudeAgent",
+        runtimeMode: "full-access",
+        bareMode: true,
+      });
+
+      const options = harness.createInputs[0]?.options;
+      assert.isUndefined(options?.mcpServers);
+      assert.isUndefined(options?.agents);
+      // The user's own settings, CLAUDE.md and project config still load.
+      assert.deepEqual(options?.settingSources, ["user", "project", "local"]);
+      const systemPrompt = options?.systemPrompt;
+      if (
+        systemPrompt === undefined ||
+        typeof systemPrompt === "string" ||
+        Array.isArray(systemPrompt) ||
+        systemPrompt.type !== "preset"
+      ) {
+        return assert.fail("Expected Claude preset system prompt.");
+      }
+      assert.isUndefined(systemPrompt.append);
+      // No gateway credential is issued for a bare session.
+      assert.deepEqual(gateway.leasedCapabilities, []);
+    }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
   it.effect(
     "pre-approves Synara group tools for an opted-in coordinator session while Bash still asks",
     () => {

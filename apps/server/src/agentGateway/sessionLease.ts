@@ -24,6 +24,12 @@ export interface AgentGatewaySessionLeaseOptions {
  */
 export interface AgentGatewayCapabilityInput {
   readonly enableComputerControl?: boolean | undefined;
+  /**
+   * Bare mode: the session holds no gateway credential at all, so no Synara MCP
+   * server, gateway tool or connector reaches the provider. Every lease site goes
+   * through `acquireAgentGatewaySessionLease`, which returns no lease for it.
+   */
+  readonly bareMode?: boolean | undefined;
 }
 
 /** Lease no optional capabilities. Spelled out so an omission reads as a choice. */
@@ -70,7 +76,10 @@ export function agentGatewaySessionLeaseOptionsFor(
 export function captureAgentGatewayCapabilityInput(
   input: AgentGatewayCapabilityInput,
 ): AgentGatewayCapabilityInput {
-  return { enableComputerControl: input.enableComputerControl === true };
+  return {
+    enableComputerControl: input.enableComputerControl === true,
+    ...(input.bareMode === true ? { bareMode: true } : {}),
+  };
 }
 
 type AgentGatewaySessionLeaseCredentials = Pick<
@@ -220,7 +229,7 @@ export function acquireAgentGatewaySessionLease(
   provider: ProviderKind,
   capabilityInput: AgentGatewayCapabilityInput,
 ): AgentGatewaySessionLease | undefined {
-  if (credentials === undefined) return undefined;
+  if (credentials === undefined || capabilityInput.bareMode === true) return undefined;
 
   const options = agentGatewaySessionLeaseOptionsFor(capabilityInput, provider);
   const connection =

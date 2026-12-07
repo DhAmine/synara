@@ -69,6 +69,7 @@ function serverSettings(overrides: Partial<ServerSettings["providers"]> = {}): S
     sourceControlWritingStyle: "repository",
     sourceControlCustomInstructions: "",
     gitAttributionEnabled: true,
+    defaultBareMode: false,
     textGenerationModelSelection: { provider: "codex", model: "gpt-5.4-mini" },
     providers: {
       codex: {

@@ -105,6 +105,7 @@ function toThreadShell(thread: Thread): ThreadShell {
     subagentAgentId: thread.subagentAgentId ?? null,
     subagentNickname: thread.subagentNickname ?? null,
     subagentRole: thread.subagentRole ?? null,
+    bareMode: thread.bareMode ?? null,
     forkSourceThreadId: thread.forkSourceThreadId ?? null,
     sidechatSourceThreadId: thread.sidechatSourceThreadId ?? null,
     sidechatContext: thread.sidechatContext ?? null,

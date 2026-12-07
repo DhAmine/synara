@@ -397,6 +397,11 @@ interface PiSessionContext {
   harnessPolicyDelivered?: boolean;
   readonly enableComputerControl?: boolean;
   /**
+   * Bare mode: no gateway lease (so no Synara tools and no tool_search extension,
+   * which is only added for deferred gateway tools) and no harness policy text.
+   */
+  readonly bareMode?: boolean;
+  /**
    * Whether the CURRENT gateway rotation exposes Synara control. Recomputed on
    * every credential rotation, never inherited blindly from session start.
    */
@@ -3580,6 +3585,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
         };
         const context: PiSessionContext = {
           enableComputerControl: input.enableComputerControl === true,
+          ...(input.bareMode === true ? { bareMode: true } : {}),
           gatewayCapabilityInput: captureAgentGatewayCapabilityInput(input),
           ...(input.lifecycleGeneration !== undefined
             ? { lifecycleGeneration: input.lifecycleGeneration }

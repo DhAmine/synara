@@ -463,6 +463,12 @@ export const GENERATED_SETTINGS_SEARCH_ROWS: readonly GeneratedSettingsSearchRow
     description: "settings:advanced_recoveryToolsDescription",
   },
   {
+    target: "setting-default-bare-mode",
+    section: "providers",
+    title: "settings:bareMode_newThreadsStartBare",
+    description: "settings:bareMode_newThreadsStartBareDescription",
+  },
+  {
     target: "setting-keep-synara-responsive",
     section: "providers",
     title: "settings:keepSynaraResponsive",

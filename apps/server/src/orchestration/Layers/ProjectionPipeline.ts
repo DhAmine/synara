@@ -594,6 +594,7 @@ const makeOrchestrationProjectionPipeline = Effect.gen(function* () {
             runtimeMode: event.payload.runtimeMode,
             interactionMode: event.payload.interactionMode,
             envMode: isStudio ? "local" : (event.payload.envMode ?? "local"),
+            bareMode: event.payload.bareMode ?? null,
             branch: isStudio ? null : event.payload.branch,
             worktreePath: isStudio ? null : event.payload.worktreePath,
             workingDirectory: isStudio
@@ -724,6 +725,7 @@ const makeOrchestrationProjectionPipeline = Effect.gen(function* () {
                   }
                 : {}),
               ...(event.payload.isPinned !== undefined ? { isPinned: event.payload.isPinned } : {}),
+              ...(event.payload.bareMode !== undefined ? { bareMode: event.payload.bareMode } : {}),
               ...(event.payload.settledAt !== undefined
                 ? { settledAt: event.payload.settledAt }
                 : {}),

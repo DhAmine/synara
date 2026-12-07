@@ -607,6 +607,7 @@ export function projectEvent(
             runtimeMode: payload.runtimeMode,
             interactionMode: payload.interactionMode,
             envMode: isStudio ? "local" : payload.envMode,
+            ...(payload.bareMode == null ? {} : { bareMode: payload.bareMode }),
             branch: isStudio ? null : payload.branch,
             worktreePath: isStudio ? null : payload.worktreePath,
             workingDirectory: isStudio
@@ -809,6 +810,7 @@ export function projectEvent(
                   }
                 : {}),
               ...(payload.isPinned !== undefined ? { isPinned: payload.isPinned } : {}),
+              ...(payload.bareMode !== undefined ? { bareMode: payload.bareMode } : {}),
               ...(payload.settledAt !== undefined ? { settledAt: payload.settledAt } : {}),
               ...(payload.usageLimitRecoverySource !== undefined
                 ? { usageLimitRecoverySource: payload.usageLimitRecoverySource }

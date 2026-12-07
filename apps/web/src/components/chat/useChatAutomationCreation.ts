@@ -279,6 +279,9 @@ export function useChatAutomationCreation({
             associatedWorktreeBranch: activeThreadAssociatedWorktree.associatedWorktreeBranch,
             associatedWorktreeRef: activeThreadAssociatedWorktree.associatedWorktreeRef,
             lastKnownPr: activeThread.lastKnownPr ?? null,
+            ...(typeof activeThread.bareMode === "boolean"
+              ? { bareMode: activeThread.bareMode }
+              : {}),
             // Promotion materializes the draft as a durable thread now; the draft's
             // timestamp only records when its composer was opened.
             createdAt: new Date().toISOString(),

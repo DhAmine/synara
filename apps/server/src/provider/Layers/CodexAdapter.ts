@@ -2198,13 +2198,14 @@ const makeCodexAdapter = (options?: CodexAdapterLiveOptions) =>
                     // Codex leases inside the app-server manager, which owns
                     // session restarts. The manager carries the start input's
                     // capability facts; review runtimes request none.
+                    // Bare-mode inputs get no lease (see sessionLease.ts).
                     acquireSessionLease: (threadId, capabilityInput) =>
                       acquireAgentGatewaySessionLease(
                         agentGatewayCredentials,
                         threadId,
                         PROVIDER,
                         capabilityInput ?? AGENT_GATEWAY_NO_CAPABILITIES,
-                      )!,
+                      ),
                   },
                 }
               : {}),

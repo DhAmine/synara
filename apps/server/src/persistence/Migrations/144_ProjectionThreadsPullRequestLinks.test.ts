@@ -80,6 +80,8 @@ it.effect("keeps links this build cannot decode through a whole-row upsert", () 
       { pullRequest: { ...pullRequest, number: 8 }, source: "future-source", linkedAt: "x" },
     ]);
     yield* sql`UPDATE projection_threads SET pull_requests_json = ${future}`;
+    // The repository reads the current schema, including later additive columns.
+    yield* runMigrations();
 
     const row = Option.getOrThrow(
       yield* repository.getById({ threadId: ThreadId.makeUnsafe("future") }),

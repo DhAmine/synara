@@ -377,6 +377,7 @@ const PersistedDraftThreadState = Schema.Struct({
   lastKnownPr: Schema.optionalKey(Schema.NullOr(OrchestrationThreadPullRequest)),
   envMode: DraftThreadEnvModeSchema,
   goal: Schema.optionalKey(Schema.String),
+  bareMode: Schema.optionalKey(Schema.Boolean),
   isTemporary: Schema.optionalKey(Schema.Boolean),
   promotedTo: Schema.optionalKey(ThreadId),
 });
@@ -923,6 +924,9 @@ function normalizePersistedDraftThreads(
         ...(lastKnownPr ? { lastKnownPr } : {}),
         envMode: normalizeDraftThreadEnvMode(candidateDraftThread.envMode, normalizedWorktreePath),
         ...(goal ? { goal } : {}),
+        ...(typeof candidateDraftThread.bareMode === "boolean"
+          ? { bareMode: candidateDraftThread.bareMode }
+          : {}),
         ...(isTemporary ? { isTemporary: true } : {}),
         ...(promotedTo ? { promotedTo } : {}),
       };

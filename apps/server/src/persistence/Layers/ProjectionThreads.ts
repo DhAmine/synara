@@ -36,6 +36,7 @@ const ProjectionThreadDbRow = ProjectionThread.mapFields(
   Struct.assign({
     createBranchFlowCompleted: SqliteBoolean,
     isPinned: SqliteBoolean,
+    bareMode: Schema.optional(Schema.NullOr(SqliteBoolean)),
     usageLimitRecovery: Schema.optional(Schema.NullOr(Schema.fromJsonString(UsageLimitRecovery))),
     usageLimitRecoverySource: Schema.optional(
       Schema.NullOr(Schema.fromJsonString(UsageLimitRecoverySource)),
@@ -121,6 +122,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           usage_limit_recovery_last_reset_at,
           snoozed_until,
           snooze_reminder_at,
+          bare_mode,
           deleted_at
         )
         VALUES (
@@ -181,6 +183,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           ${row.usageLimitRecoveryLastResetAt ?? null},
           ${row.snoozedUntil ?? null},
           ${row.snoozeReminderAt ?? null},
+          ${row.bareMode == null ? null : row.bareMode ? 1 : 0},
           ${row.deletedAt}
         )
         ON CONFLICT (thread_id)
@@ -272,6 +275,11 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           END,
           snoozed_until = excluded.snoozed_until,
           snooze_reminder_at = excluded.snooze_reminder_at,
+          bare_mode = CASE
+            WHEN ${row.bareMode === undefined ? 1 : 0} = 1
+              THEN projection_threads.bare_mode
+            ELSE excluded.bare_mode
+          END,
           deleted_at = excluded.deleted_at
       `,
   });
@@ -289,6 +297,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           runtime_mode AS "runtimeMode",
           interaction_mode AS "interactionMode",
           env_mode AS "envMode",
+          bare_mode AS "bareMode",
           branch,
           worktree_path AS "worktreePath",
           working_directory AS "workingDirectory",
@@ -358,6 +367,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           runtime_mode AS "runtimeMode",
           interaction_mode AS "interactionMode",
           env_mode AS "envMode",
+          bare_mode AS "bareMode",
           branch,
           worktree_path AS "worktreePath",
           working_directory AS "workingDirectory",

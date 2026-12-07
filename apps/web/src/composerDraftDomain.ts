@@ -253,6 +253,9 @@ export interface DraftThreadState {
   // Goal staged before the thread exists server-side; persisted via
   // `thread.meta.update` when the first send promotes the draft.
   goal?: string;
+  // Lean bare-mode choice staged before the thread exists; sent with the
+  // promoting `thread.create`. Absent follows the app default.
+  bareMode?: boolean;
   isTemporary?: boolean;
   promotedTo?: ThreadId;
 }
@@ -273,6 +276,8 @@ export interface DraftThreadMutationOptions {
   isTemporary?: boolean;
   // Empty string clears the staged goal; undefined leaves it unchanged.
   goal?: string;
+  // `null` returns the draft to the app default; undefined leaves it unchanged.
+  bareMode?: boolean | null;
 }
 
 type DraftThreadCreatedAtMode = "accept-empty" | "preserve-existing-on-empty";
@@ -541,6 +546,8 @@ export function buildDraftThreadState(input: {
   const nextPromotedTo = existingThread?.promotedTo;
   const nextGoal =
     options?.goal === undefined ? existingThread?.goal : options.goal.trim() || undefined;
+  const nextBareMode =
+    options?.bareMode === undefined ? existingThread?.bareMode : (options.bareMode ?? undefined);
 
   return {
     projectId: input.projectId,
@@ -567,6 +574,7 @@ export function buildDraftThreadState(input: {
     envMode:
       options?.envMode ?? (nextWorktreePath ? "worktree" : (existingThread?.envMode ?? "local")),
     ...(nextGoal ? { goal: nextGoal } : {}),
+    ...(nextBareMode !== undefined ? { bareMode: nextBareMode } : {}),
     ...(nextIsTemporary ? { isTemporary: true } : {}),
     ...(nextPromotedTo ? { promotedTo: nextPromotedTo } : {}),
   };
@@ -592,6 +600,7 @@ export function draftThreadStatesEqual(
     Equal.equals(left.lastKnownPr ?? null, right.lastKnownPr ?? null) &&
     left.envMode === right.envMode &&
     (left.goal ?? "") === (right.goal ?? "") &&
+    left.bareMode === right.bareMode &&
     (left.isTemporary === true) === (right.isTemporary === true) &&
     left.promotedTo === right.promotedTo
   );

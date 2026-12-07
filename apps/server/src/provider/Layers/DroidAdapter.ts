@@ -226,6 +226,8 @@ interface PendingUserInput {
 interface DroidSessionContext {
   harnessPolicyDelivered?: boolean;
   readonly enableComputerControl?: boolean;
+  /** Bare mode: no gateway lease (no Synara MCP server) and no harness policy text. */
+  readonly bareMode?: boolean;
   readonly gatewaySessionLease?: AgentGatewaySessionLease;
   readonly threadId: ThreadId;
   readonly lifecycleGeneration?: string;
@@ -856,11 +858,12 @@ export function makeDroidAdapter(
             ...(resumeSessionId ? { resumeSessionId } : {}),
             clientCapabilities: { elicitation: { form: {} } },
             clientInfo: { name: "Synara", version: "0.0.0" },
-            ...(agentGatewayCredentials
+            // No lease (bare mode) means no Synara MCP server for this session.
+            ...(agentGatewayCredentials && gatewaySessionLease
               ? {
                   buildMcpServers: (initializeResult: Acp.InitializeResponse) =>
                     buildAcpSynaraMcpServers({
-                      connection: gatewaySessionLease!.connection,
+                      connection: gatewaySessionLease.connection,
                       initializeResult,
                       stdioProxy: agentGatewayCredentials.stdioProxy,
                     }),
@@ -1057,6 +1060,7 @@ export function makeDroidAdapter(
 
           ctx = {
             enableComputerControl: input.enableComputerControl === true,
+            ...(input.bareMode === true ? { bareMode: true } : {}),
             threadId: input.threadId,
             ...(gatewaySessionLease ? { gatewaySessionLease } : {}),
             ...(input.lifecycleGeneration !== undefined

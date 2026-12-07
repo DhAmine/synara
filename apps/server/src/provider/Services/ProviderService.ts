@@ -311,6 +311,14 @@ export interface ProviderServiceShape {
   ) => Effect.Effect<ReadonlyArray<string> | undefined, ProviderServiceError>;
 
   /**
+   * Whether the thread's persisted runtime was launched in bare mode, or
+   * undefined without a binding. Covers runtimes this process recovered itself.
+   */
+  readonly getSessionBareMode?: (
+    threadId: ThreadId,
+  ) => Effect.Effect<boolean | undefined, ProviderServiceError>;
+
+  /**
    * Forget a stale provider-native resume cursor while preserving local routing
    * metadata such as provider options and runtime mode.
    */

@@ -94,6 +94,7 @@ import {
 } from "@synara/shared/providerDeliveryBlock";
 import { buildStalePendingRequestFailureDetail } from "@synara/shared/threadSummary";
 import { resolveTurnResumeTarget, TURN_RESUME_MESSAGE_ID_PREFIX } from "@synara/shared/turnResume";
+import { resolveThreadBareMode } from "@synara/shared/leanFeatures";
 import { resolveThreadWorkspaceState } from "@synara/shared/threadEnvironment";
 import {
   buildProjectFoldersPreamble,
@@ -1252,6 +1253,8 @@ const make = Effect.gen(function* () {
   // was actually spawned with so a changed value restarts the runtime instead
   // of silently reusing a session provisioned under the old approval set.
   const threadSessionAutoApproveSynaraTools = new Map<string, boolean>();
+  /** Bare mode the thread's live session was started with. */
+  const threadSessionBareMode = new Map<string, boolean>();
   // The extra project folders each live session was granted. Editing a project's folders
   // restarts the session (keeping its resume cursor) so the provider sees the new set.
   const threadSessionAdditionalDirectories = new Map<string, ReadonlyArray<string>>();
@@ -2453,6 +2456,7 @@ const make = Effect.gen(function* () {
       threadSessionModelSelections.delete(threadId);
       threadSessionComputerControl.delete(threadId);
       threadSessionAdditionalDirectories.delete(threadId);
+      threadSessionBareMode.delete(threadId);
       const editResendPrefix = `${threadId}:`;
       for (const key of editResendTurnStartKeys) {
         if (key.startsWith(editResendPrefix)) {
@@ -2662,7 +2666,7 @@ const make = Effect.gen(function* () {
   const ensureSessionForThread = Effect.fnUntraced(function* (
     threadId: ThreadId,
     createdAt: string,
-    options?: {
+    requestedOptions?: {
       readonly modelSelection?: ModelSelection;
       readonly providerOptions?: ProviderStartOptions;
       readonly enableComputerControl?: boolean;
@@ -2680,6 +2684,17 @@ const make = Effect.gen(function* () {
         new Error(`Thread '${threadId}' was not found in projection state.`),
       );
     }
+    const settings = yield* serverSettings.getSettings;
+    // Bare mode is resolved per session start: the thread's explicit value,
+    // else the app default (never inherited by internal threads). A toggle
+    // takes effect here, on the next turn, by restarting the session below;
+    // a live turn keeps the tool set it started with.
+    const bareMode = resolveThreadBareMode(thread, settings.defaultBareMode);
+    // Computer Use runs through the gateway, which a bare session never gets.
+    const options =
+      bareMode && requestedOptions?.enableComputerControl === true
+        ? { ...requestedOptions, enableComputerControl: false }
+        : requestedOptions;
     const desiredRuntimeMode = options?.runtimeMode ?? thread.runtimeMode;
     const previousAutoApproveSynaraTools =
       threadSessionAutoApproveSynaraTools.get(threadId) ?? false;
@@ -2692,7 +2707,6 @@ const make = Effect.gen(function* () {
     const desiredModelSelection = requestedModelSelection ?? thread.modelSelection;
     const desiredProviderInstanceId =
       desiredModelSelection.instanceId ?? desiredModelSelection.provider;
-    const settings = yield* serverSettings.getSettings;
     const desiredProviderInstance = resolveProviderInstance(settings, {
       instanceId: desiredProviderInstanceId,
     });
@@ -2911,6 +2925,7 @@ const make = Effect.gen(function* () {
         ? { enableComputerControl: options.enableComputerControl }
         : {}),
       ...(autoApproveSynaraTools ? { autoApproveSynaraTools: true } : {}),
+      ...(bareMode ? { bareMode: true } : {}),
       runtimeMode: desiredRuntimeMode,
     };
     const autoApproveSynaraToolsChanged = autoApproveSynaraTools !== previousAutoApproveSynaraTools;
@@ -3005,6 +3020,26 @@ const make = Effect.gen(function* () {
     if (previousAdditionalDirectories !== undefined) {
       threadSessionAdditionalDirectories.set(threadId, previousAdditionalDirectories);
     }
+    // Same for bare mode: a runtime recovered after a server restart was
+    // launched with the flag its binding persisted, which the cache lacks.
+    const previousBareMode =
+      threadSessionBareMode.get(threadId) ??
+      (activeSessionBeforeEnsure !== undefined && providerService.getSessionBareMode
+        ? yield* providerService.getSessionBareMode(threadId).pipe(
+            Effect.tapError((cause) =>
+              Effect.logWarning("provider command reactor could not read session bare mode", {
+                threadId,
+                cause,
+              }),
+            ),
+            Effect.orElseSucceed(() => undefined),
+          )
+        : undefined);
+    if (previousBareMode !== undefined) {
+      threadSessionBareMode.set(threadId, previousBareMode);
+    }
+    // Still unknown means no binding records it: such a runtime was not bare.
+    const bareModeChanged = bareMode !== (previousBareMode ?? false);
     const additionalDirectoriesChanged =
       activeSessionBeforeEnsure !== undefined &&
       previousAdditionalDirectories !== undefined &&
@@ -3110,6 +3145,7 @@ const make = Effect.gen(function* () {
         !shouldRestartForModelSelectionChange &&
         !computerControlChanged &&
         !autoApproveSynaraToolsChanged &&
+        !bareModeChanged &&
         !providerOptionsChanged
       ) {
         return {
@@ -3143,6 +3179,24 @@ const make = Effect.gen(function* () {
         !providerOptionsChanged &&
         !shouldRestartForModelChange &&
         !shouldRestartForModelSelectionChange &&
+        !autoApproveSynaraToolsChanged &&
+        !bareModeChanged;
+      // A bare-mode toggle is the same kind of tool-catalog change: it never
+      // tears down a live turn. The cached value stays stale, so the next turn
+      // sees the change again and restarts between turns. The resume cursor is
+      // kept (bare mode is re-applied from the start input on every start), so
+      // the conversation continues with or without Synara tools.
+      const bareModeOnlyChange =
+        bareModeChanged &&
+        !computerControlChanged &&
+        !runtimeModeChanged &&
+        !providerChanged &&
+        !workspaceChanged &&
+        !additionalDirectoriesChanged &&
+        !providerInstanceChanged &&
+        !providerOptionsChanged &&
+        !shouldRestartForModelChange &&
+        !shouldRestartForModelSelectionChange &&
         !autoApproveSynaraToolsChanged;
       const deferComputerControlRestart = {
         activeSessionBeforeEnsure,
@@ -3153,7 +3207,10 @@ const make = Effect.gen(function* () {
         computerControlRestartDeferred: true,
         forkComputerControl: undefined,
       };
-      if (computerControlOnlyChange && (yield* hasLiveProviderTurn(threadId))) {
+      if (
+        (computerControlOnlyChange || bareModeOnlyChange) &&
+        (yield* hasLiveProviderTurn(threadId))
+      ) {
         return deferComputerControlRestart;
       }
 
@@ -3197,6 +3254,7 @@ const make = Effect.gen(function* () {
         shouldRestartForModelChange,
         shouldRestartForModelSelectionChange,
         computerControlChanged,
+        bareModeChanged,
         providerOptionsChanged,
         hasResumeCursor: resumeCursor !== undefined,
       });
@@ -3251,6 +3309,7 @@ const make = Effect.gen(function* () {
       }
       threadSessionModelSelections.set(threadId, desiredModelSelection);
       threadSessionAdditionalDirectories.set(threadId, additionalDirectories);
+      threadSessionBareMode.set(threadId, bareMode);
       if (options?.enableComputerControl !== undefined) {
         threadSessionComputerControl.set(threadId, options.enableComputerControl);
       }
@@ -3286,15 +3345,17 @@ const make = Effect.gen(function* () {
       const parentCanContinueChatControl =
         Option.isSome(computerService) &&
         computerService.value.manager.canContinueChatControl(thread.forkSourceThreadId);
-      const forkComputerControl = Option.isSome(computerService)
-        ? yield* Effect.promise(() =>
-            computerService.value.manager.admitControl(
-              threadId,
-              parentCanContinueChatControl ? "chat" : "off",
-              0,
-            ),
-          )
-        : (options?.enableComputerControl ?? false);
+      const forkComputerControl = bareMode
+        ? false
+        : Option.isSome(computerService)
+          ? yield* Effect.promise(() =>
+              computerService.value.manager.admitControl(
+                threadId,
+                parentCanContinueChatControl ? "chat" : "off",
+                0,
+              ),
+            )
+          : (options?.enableComputerControl ?? false);
       // "Fork from this turn" must not hand the model source turns the
       // imported transcript left out. Without a native boundary for the chosen
       // point, skip the native fork and rebuild from the imported transcript.
@@ -3341,6 +3402,7 @@ const make = Effect.gen(function* () {
         threadSessionAdditionalDirectories.set(threadId, additionalDirectories);
         threadSessionComputerControl.set(threadId, forkComputerControl);
         threadSessionAutoApproveSynaraTools.set(threadId, autoApproveSynaraTools);
+        threadSessionBareMode.set(threadId, bareMode);
         setThreadProviderOptions(threadId, resolvedProviderOptions);
         const forkedSession =
           (yield* resolveActiveSession(threadId)) ??
@@ -3444,6 +3506,7 @@ const make = Effect.gen(function* () {
     threadSessionModelSelections.set(threadId, desiredModelSelection);
     threadSessionAdditionalDirectories.set(threadId, additionalDirectories);
     threadSessionAutoApproveSynaraTools.set(threadId, autoApproveSynaraTools);
+    threadSessionBareMode.set(threadId, bareMode);
     if (options?.enableComputerControl !== undefined) {
       threadSessionComputerControl.set(threadId, options.enableComputerControl);
     }
@@ -3936,26 +3999,34 @@ const make = Effect.gen(function* () {
     // uses the existing interrupt-and-queue boundary below.
     const requestedMode = activation.computerControlMode;
     const generation = activation.computerControlGeneration;
-    const enableComputerControl = input.claudeCompactionCancellation
-      ? input.claudeCompactionUsesPersistedProfile
-        ? (input.enableComputerControl ?? false)
-        : Option.isSome(gatewaySessions) && gatewaySessions.value.computerControlProvisioned
-          ? gatewaySessions.value.computerControlProvisioned(input.threadId, "claudeAgent")
-          : (threadSessionComputerControl.get(input.threadId) ?? false)
-      : Option.isNone(computerService)
-        ? activation.enableComputerControl
-        : input.turnKind === "goal-continuation"
-          ? computerService.value.manager.canContinueChatControl(input.threadId)
-          : input.dispatchMode === "steer" && requestedMode === "off"
-            ? false // Ordinary steering does not change the active turn's intent.
-            : yield* Effect.promise(() =>
-                computerService.value.manager.admitControl(
-                  input.threadId,
-                  requestedMode,
-                  generation,
-                  requestedMode === "request" && computerInvocation !== null,
-                ),
-              );
+    // A bare thread has no Synara gateway, so Computer Use (a gateway tool)
+    // is never admitted for it.
+    const turnBareMode = resolveThreadBareMode(
+      thread,
+      (yield* serverSettings.getSettings).defaultBareMode,
+    );
+    const enableComputerControl = turnBareMode
+      ? false
+      : input.claudeCompactionCancellation
+        ? input.claudeCompactionUsesPersistedProfile
+          ? (input.enableComputerControl ?? false)
+          : Option.isSome(gatewaySessions) && gatewaySessions.value.computerControlProvisioned
+            ? gatewaySessions.value.computerControlProvisioned(input.threadId, "claudeAgent")
+            : (threadSessionComputerControl.get(input.threadId) ?? false)
+        : Option.isNone(computerService)
+          ? activation.enableComputerControl
+          : input.turnKind === "goal-continuation"
+            ? computerService.value.manager.canContinueChatControl(input.threadId)
+            : input.dispatchMode === "steer" && requestedMode === "off"
+              ? false // Ordinary steering does not change the active turn's intent.
+              : yield* Effect.promise(() =>
+                  computerService.value.manager.admitControl(
+                    input.threadId,
+                    requestedMode,
+                    generation,
+                    requestedMode === "request" && computerInvocation !== null,
+                  ),
+                );
     yield* Effect.logDebug("provider command reactor computer inputs", {
       threadId: input.threadId,
       mode: activation.computerControlMode,

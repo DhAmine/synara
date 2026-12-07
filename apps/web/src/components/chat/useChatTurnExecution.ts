@@ -404,6 +404,10 @@ export function useChatTurnExecution({
               associatedWorktreeBranch: nextAssociatedWorktreeBranch,
               associatedWorktreeRef: nextAssociatedWorktreeRef,
               lastKnownPr: activeThread.lastKnownPr ?? null,
+              // A bare choice staged on the draft becomes the thread's explicit value.
+              ...(typeof activeThread.bareMode === "boolean"
+                ? { bareMode: activeThread.bareMode }
+                : {}),
               // The draft timestamp records when the composer opened. The durable
               // thread is created by this first send, so order it at the message's
               // send time just like the turn itself.

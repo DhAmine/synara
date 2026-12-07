@@ -186,6 +186,9 @@ export const ServerSettings = Schema.Struct({
   ),
   // Ends the description of a pull request Synara creates with a "Created with Synara" link.
   gitAttributionEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(() => true)),
+  // Lean build: threads that have not chosen bare mode themselves run without Synara's
+  // gateway tools, MCP servers and harness policy text when this is on.
+  defaultBareMode: Schema.Boolean.pipe(Schema.withDecodingDefault(() => false)),
   textGenerationModelSelection: ModelSelection.pipe(
     Schema.withDecodingDefault(() => ({
       provider: "codex" as const,
@@ -251,6 +254,7 @@ export const ServerSettingsPatch = Schema.Struct({
   sourceControlWritingStyle: Schema.optionalKey(SourceControlWritingStyle),
   sourceControlCustomInstructions: Schema.optionalKey(SourceControlCustomInstructions),
   gitAttributionEnabled: Schema.optionalKey(Schema.Boolean),
+  defaultBareMode: Schema.optionalKey(Schema.Boolean),
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),
   providers: Schema.optionalKey(
     Schema.Struct({

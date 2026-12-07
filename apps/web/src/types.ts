@@ -257,6 +257,8 @@ export interface Thread extends ThreadWorkspaceState {
   subagentAgentId?: string | null;
   subagentNickname?: string | null;
   subagentRole?: string | null;
+  /** Lean bare mode: `true`/`false` explicit, `null`/absent follows the app default. */
+  bareMode?: boolean | null;
   forkSourceThreadId?: ThreadId | null;
   sidechatSourceThreadId?: ThreadId | null;
   sidechatContext?: ThreadSidechatContext | null;
@@ -320,6 +322,8 @@ export interface ThreadShell extends ThreadWorkspaceState {
   subagentAgentId?: string | null;
   subagentNickname?: string | null;
   subagentRole?: string | null;
+  /** Lean bare mode: `true`/`false` explicit, `null`/absent follows the app default. */
+  bareMode?: boolean | null;
   forkSourceThreadId?: ThreadId | null;
   sidechatSourceThreadId?: ThreadId | null;
   sidechatContext?: ThreadSidechatContext | null;

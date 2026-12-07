@@ -43,6 +43,8 @@ export const ProjectionThread = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   envMode: ThreadEnvironmentMode,
+  /** Explicit bare-mode choice; null follows the app default. Absent on upsert keeps the stored value. */
+  bareMode: Schema.optional(Schema.NullOr(Schema.Boolean)),
   branch: Schema.NullOr(Schema.String),
   worktreePath: Schema.NullOr(Schema.String),
   workingDirectory: Schema.optional(Schema.NullOr(Schema.String)).pipe(

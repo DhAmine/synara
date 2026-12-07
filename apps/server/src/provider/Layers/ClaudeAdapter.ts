@@ -8237,7 +8237,12 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
           ...(fastMode ? { fastMode: true } : {}),
           ...(ultracode ? { ultracode: true } : {}),
         };
-        const claudeSubagents = buildClaudeSdkSubagents();
+        // Bare mode: run like the stock CLI. The user's own settings, plugins and
+        // connectors still load through CLAUDE_SETTING_SOURCES; Synara adds no MCP
+        // server (the lease below is withheld), no appended system prompt and no
+        // Synara-defined subagents.
+        const bareMode = input.bareMode === true;
+        const claudeSubagents = bareMode ? {} : buildClaudeSdkSubagents();
         const { claudeSdkEnv, snapshotSupported } =
           preflight ?? (yield* resolveClaudeStartPreflight(input));
         const failedStartupProcessOwner = failedStartupProcessOwners.get(threadId);
@@ -8276,10 +8281,14 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
           systemPrompt: {
             type: "preset",
             preset: "claude_code",
-            append: buildEmbeddedClaudeSystemPromptAppend(
-              agentGatewayCredentials !== undefined,
-              input.enableComputerControl === true,
-            ),
+            ...(bareMode
+              ? {}
+              : {
+                  append: buildEmbeddedClaudeSystemPromptAppend(
+                    agentGatewayCredentials !== undefined,
+                    input.enableComputerControl === true,
+                  ),
+                }),
             // Strip per-user dynamic sections (working directory, auto-memory
             // path) into the first user message so the cached system-prompt
             // prefix stays static across sessions and users. Tradeoff: that
@@ -8323,9 +8332,9 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
                 ],
               }
             : {}),
-          ...(agentGatewayCredentials
+          ...(gatewaySessionLease
             ? {
-                mcpServers: buildClaudeMcpServers(gatewaySessionLease!.connection),
+                mcpServers: buildClaudeMcpServers(gatewaySessionLease.connection),
               }
             : {}),
         };

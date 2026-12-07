@@ -92,6 +92,13 @@ export const ProviderSessionStartInput = Schema.Struct({
    * group coordinator. File edits and shell commands still ask.
    */
   autoApproveSynaraTools: Schema.optional(Schema.Boolean),
+  /**
+   * Bare mode: start the runtime with none of Synara's gateway tools, MCP servers or
+   * harness policy text, so the agent behaves like the stock CLI. The user's own
+   * provider configuration (settings, plugins, connectors) still loads. Resolved by the
+   * orchestrator from the thread's choice and the app-wide default.
+   */
+  bareMode: Schema.optional(Schema.Boolean),
   runtimeMode: RuntimeMode,
 });
 export type ProviderSessionStartInput = typeof ProviderSessionStartInput.Type;
@@ -146,6 +153,8 @@ export const ProviderForkThreadInput = Schema.Struct({
    * its source session.
    */
   autoApproveSynaraTools: Schema.optional(Schema.Boolean),
+  /** The bare-mode fact a start would carry; see `ProviderSessionStartInput`. */
+  bareMode: Schema.optional(Schema.Boolean),
   runtimeMode: RuntimeMode,
 });
 export type ProviderForkThreadInput = typeof ProviderForkThreadInput.Type;

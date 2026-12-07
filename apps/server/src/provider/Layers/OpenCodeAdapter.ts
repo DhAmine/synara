@@ -212,6 +212,11 @@ interface OpenCodeSessionContext extends OpenCodeMessageState<Part> {
   readonly gatewayControlAvailable: boolean;
   readonly enableComputerControl?: boolean;
   readonly autoApproveSynaraTools?: boolean;
+  /**
+   * Bare mode: no gateway lease (so no isolated server and no Synara MCP)
+   * and no host-policy text. The user's own OpenCode config still applies.
+   */
+  readonly bareMode?: boolean;
   gatewaySessionLease?: AgentGatewaySessionLease;
   session: ProviderSession;
   readonly lifecycleGeneration?: string;
@@ -4700,6 +4705,7 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
                   gatewayControlAvailable: started.gatewayControlAvailable,
                   enableComputerControl: input.enableComputerControl === true,
                   autoApproveSynaraTools: input.autoApproveSynaraTools === true,
+                  ...(input.bareMode === true ? { bareMode: true } : {}),
                   ...(started.gatewayControlAvailable && agentGatewaySessionLease
                     ? {
                         gatewaySessionLease: agentGatewaySessionLease,
@@ -4866,6 +4872,7 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
         const harnessPolicy = takeSynaraHarnessPolicyForProviderSession(
           {
             ...(context.harnessPolicyDelivered ? { harnessPolicyDelivered: true } : {}),
+            ...(context.bareMode === true ? { bareMode: true } : {}),
             enableComputerControl: context.enableComputerControl === true,
           },
           {

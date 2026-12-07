@@ -97,6 +97,7 @@ import { holdQueuedComposerTurnsForStop } from "~/lib/queuedComposerDrain";
 import { resolveAuxiliaryTextGenerationSelection } from "~/lib/textGenerationCapabilities";
 import { cn, isMacNavigatorPlatform, newCommandId, newThreadId, randomUUID } from "~/lib/utils";
 import { readNativeApi } from "~/nativeApi";
+import { LEAN_FEATURES, resolveThreadBareMode } from "@synara/shared/leanFeatures";
 import { dispatchThreadSnoozedUntil, resolveSnoozeDeadline } from "~/lib/threadSnooze";
 import {
   ChatLinkActionsContext,
@@ -6033,7 +6034,46 @@ export default function ChatView({
     }
   };
 
+  // Lean bare mode: the thread's explicit value, else the app default. A change
+  // is stored on the thread (or the draft until its first send) and the server
+  // applies it when it next starts the session, i.e. from the next turn.
+  const threadBareMode = resolveThreadBareMode(activeThread ?? {}, settings.defaultBareMode);
+  const handleBareModeChange = (next: boolean) => {
+    if (serverThread) {
+      const api = readNativeApi();
+      if (!api) {
+        toastManager.add({ type: "error", title: t("common:bareMode_updateFailed") });
+        return;
+      }
+      void api.orchestration
+        .dispatchCommand({
+          type: "thread.meta.update",
+          commandId: newCommandId(),
+          threadId,
+          bareMode: next,
+        })
+        .catch((error: unknown) => {
+          toastManager.add({
+            type: "error",
+            title: t("common:bareMode_updateFailed"),
+            description: error instanceof Error ? error.message : undefined,
+          });
+        });
+      return;
+    }
+    if (isLocalDraftThread) {
+      setDraftThreadContext(threadId, { bareMode: next });
+    }
+  };
+  const showBareModeToggle = LEAN_FEATURES.bareMode && (isServerThread || isLocalDraftThread);
   const runtimeUsageControlsProps = {
+    ...(showBareModeToggle
+      ? {
+          bareMode: threadBareMode,
+          onBareModeChange: handleBareModeChange,
+          bareModeAppliesNextTurn: activeThread?.session?.activeTurnId != null,
+        }
+      : {}),
     provider: selectedProvider,
     runtimeModel: selectedRuntimeModel,
     providerStatus: activeProviderStatus,

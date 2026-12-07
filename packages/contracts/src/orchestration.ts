@@ -532,6 +532,17 @@ export type MessageDispatchOrigin = typeof MessageDispatchOrigin.Type;
 // "automation_run" marks only the per-run throwaway threads standalone automations
 // create. Dedicated automations' own threads stay unmarked: they are persistent
 // conversations the user keeps, not run artifacts.
+/**
+ * Per-thread bare mode (lean build). `true` runs the thread's agent without Synara's
+ * gateway tools, MCP servers or harness policy text; `false` forces them on; `null`
+ * (or absent, as on every thread created before the field existed) follows the
+ * app-wide `defaultBareMode` setting. Session-level: a change applies when the
+ * provider session next starts, which the server does before the next turn.
+ */
+export const ThreadBareMode = Schema.NullOr(Schema.Boolean);
+export type ThreadBareMode = typeof ThreadBareMode.Type;
+const ThreadBareModeField = Schema.optional(ThreadBareMode);
+
 export const ThreadCreationSource = Schema.Literals([
   "synara_mcp",
   "external_mcp",
@@ -1171,6 +1182,7 @@ export const OrchestrationThread = Schema.Struct({
     Schema.withDecodingDefault(() => DEFAULT_PROVIDER_INTERACTION_MODE),
   ),
   envMode: Schema.optional(ThreadEnvironmentMode).pipe(Schema.withDecodingDefault(() => "local")),
+  bareMode: ThreadBareModeField,
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   workingDirectory: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)).pipe(
@@ -1286,6 +1298,7 @@ export const OrchestrationThreadShell = Schema.Struct({
     Schema.withDecodingDefault(() => DEFAULT_PROVIDER_INTERACTION_MODE),
   ),
   envMode: Schema.optional(ThreadEnvironmentMode).pipe(Schema.withDecodingDefault(() => "local")),
+  bareMode: ThreadBareModeField,
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   workingDirectory: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)).pipe(
@@ -1567,6 +1580,8 @@ const ThreadCreateCommand = Schema.Struct({
     Schema.withDecodingDefault(() => DEFAULT_PROVIDER_INTERACTION_MODE),
   ),
   envMode: Schema.optional(ThreadEnvironmentMode).pipe(Schema.withDecodingDefault(() => "local")),
+  /** Explicit bare-mode choice made before the thread existed (a draft); absent = follow the default. */
+  bareMode: Schema.optional(ThreadBareMode),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   workingDirectory: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -1711,6 +1726,8 @@ const ThreadMetaUpdateCommand = Schema.Struct({
   /** A handoff may restore its source only while this target still owns the selection. */
   expectedModelSelection: Schema.optional(ModelSelection),
   envMode: Schema.optional(ThreadEnvironmentMode),
+  /** `null` returns the thread to the app-wide default. Applies on the next session start. */
+  bareMode: Schema.optional(ThreadBareMode),
   branch: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   workingDirectory: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -2554,6 +2571,8 @@ export const ThreadCreatedPayload = Schema.Struct({
     Schema.withDecodingDefault(() => DEFAULT_PROVIDER_INTERACTION_MODE),
   ),
   envMode: Schema.optional(ThreadEnvironmentMode).pipe(Schema.withDecodingDefault(() => "local")),
+  /** Absent on events written before bare mode; replay treats that as "follow the default". */
+  bareMode: Schema.optional(ThreadBareMode),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   workingDirectory: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)).pipe(
@@ -2654,6 +2673,7 @@ export const ThreadMetaUpdatedPayload = Schema.Struct({
   title: Schema.optional(TrimmedNonEmptyString),
   modelSelection: Schema.optional(ModelSelection),
   envMode: Schema.optional(ThreadEnvironmentMode),
+  bareMode: Schema.optional(ThreadBareMode),
   branch: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   workingDirectory: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),

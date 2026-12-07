@@ -326,6 +326,26 @@ The provider still controls:
 A provider working in its own terminal is an important prerequisite, but not a guarantee that every
 provider feature is supported through Synara.
 
+## Bare mode (lean builds)
+
+When `LEAN_FEATURES.bareMode` is on, the composer shows a **Bare** toggle and Settings →
+Providers has a default for new threads. A bare thread's agent runs without Synara's
+additions:
+
+| Provider                                                   | Removed in bare mode                                                                                                                                                                                     | Kept                                                                    |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Claude                                                     | Synara MCP server, Synara subagents, appended harness policy                                                                                                                                             | `CLAUDE_SETTING_SOURCES` (user, project, local settings, skills, hooks) |
+| Codex                                                      | Synara MCP thread config and collaboration-mode tool policy; for a leftover `synara` block in the user's config, Synara sends `enabled = false` for that thread (not yet confirmed against a live Codex) | The user's `~/.codex` config                                            |
+| Pi                                                         | Gateway tools, `tool_search`, Synara host context in prompts                                                                                                                                             | Pi's own tools                                                          |
+| Cursor, Grok, Droid, OMP, OpenCode, and other ACP adapters | Synara MCP server and harness policy                                                                                                                                                                     | The provider's own configuration                                        |
+
+Computer control is also off for bare threads. A change applies at the thread's next session
+start: before the next turn Synara restarts the provider session and keeps the resume cursor.
+While a turn is running, the restart waits until that turn ends. Earlier history, including
+policy text sent before the switch, stays in the resumed conversation. Threads that Synara or an
+agent creates for its own work (gateway-created, subagents, automation runs) do not follow the
+default; only their own per-thread setting makes them bare.
+
 ## Connect a provider
 
 1. **Install the official runtime.** Use the provider's official installation instructions.

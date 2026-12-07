@@ -114,6 +114,8 @@ export const SYNARA_GATEWAY_HARNESS_POLICY = renderSynaraHarnessPolicy({
 export interface SynaraHarnessPolicyDeliveryState {
   harnessPolicyDelivered?: boolean | undefined;
   enableComputerControl?: boolean | undefined;
+  /** Bare-mode sessions get no Synara host context at all, like the stock CLI. */
+  readonly bareMode?: boolean | undefined;
 }
 
 const PROVIDERS_WITH_THREAD_SCOPED_SYNARA_MCP = new Set<ProviderKind>([
@@ -144,7 +146,7 @@ export function takeSynaraHarnessPolicyForSession(
   state: SynaraHarnessPolicyDeliveryState,
   capabilities: SynaraHarnessCapabilities,
 ): string | null {
-  if (state.harnessPolicyDelivered === true) return null;
+  if (state.harnessPolicyDelivered === true || state.bareMode === true) return null;
   state.harnessPolicyDelivered = true;
   return [
     "<synara_host_context>",

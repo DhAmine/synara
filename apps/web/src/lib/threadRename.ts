@@ -36,6 +36,7 @@ type DraftThreadRenameSource = Pick<
   | "workingDirectory"
   | "lastKnownPr"
   | "createdAt"
+  | "bareMode"
 >;
 
 export function buildDraftThreadRenameCreateInput(thread: DraftThreadRenameSource) {
@@ -49,6 +50,7 @@ export function buildDraftThreadRenameCreateInput(thread: DraftThreadRenameSourc
     worktreePath: thread.worktreePath,
     workingDirectory: thread.workingDirectory ?? null,
     ...(thread.lastKnownPr !== undefined ? { lastKnownPr: thread.lastKnownPr } : {}),
+    ...(typeof thread.bareMode === "boolean" ? { bareMode: thread.bareMode } : {}),
     createdAt: thread.createdAt,
   } satisfies {
     projectId: ProjectId;
@@ -60,6 +62,7 @@ export function buildDraftThreadRenameCreateInput(thread: DraftThreadRenameSourc
     worktreePath: string | null;
     workingDirectory: string | null;
     lastKnownPr?: OrchestrationThreadPullRequest | null;
+    bareMode?: boolean;
     createdAt: string;
   };
 }
@@ -89,6 +92,8 @@ export async function dispatchThreadRename(input: {
         worktreePath: string | null;
         workingDirectory: string | null;
         lastKnownPr?: OrchestrationThreadPullRequest | null;
+        /** The draft's staged bare-mode choice; absent follows the app default. */
+        bareMode?: boolean | undefined;
         createdAt: string;
       }
     | undefined;
@@ -123,6 +128,9 @@ export async function dispatchThreadRename(input: {
         workingDirectory: input.createIfMissing.workingDirectory,
         ...(input.createIfMissing.lastKnownPr !== undefined
           ? { lastKnownPr: input.createIfMissing.lastKnownPr }
+          : {}),
+        ...(typeof input.createIfMissing.bareMode === "boolean"
+          ? { bareMode: input.createIfMissing.bareMode }
           : {}),
         // Renaming a draft is also a promotion. Stamp the durable thread when the
         // create command is dispatched rather than when the draft composer opened.

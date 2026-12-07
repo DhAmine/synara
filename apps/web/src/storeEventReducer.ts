@@ -1117,6 +1117,8 @@ function applyOrchestrationEvent(
               (event.payload.subagentNickname ?? null) === (thread.subagentNickname ?? null)) &&
             (event.payload.subagentRole === undefined ||
               (event.payload.subagentRole ?? null) === (thread.subagentRole ?? null)) &&
+            (event.payload.bareMode === undefined ||
+              (event.payload.bareMode ?? null) === (thread.bareMode ?? null)) &&
             (event.payload.lastKnownPr === undefined ||
               deepEqualJson(event.payload.lastKnownPr ?? null, thread.lastKnownPr ?? null)) &&
             (pullRequests === undefined ||
@@ -1188,6 +1190,7 @@ function applyOrchestrationEvent(
             ...(event.payload.subagentRole !== undefined
               ? { subagentRole: event.payload.subagentRole }
               : {}),
+            ...(event.payload.bareMode !== undefined ? { bareMode: event.payload.bareMode } : {}),
             ...(event.payload.lastKnownPr !== undefined
               ? { lastKnownPr: event.payload.lastKnownPr }
               : {}),

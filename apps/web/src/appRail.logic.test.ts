@@ -1,4 +1,5 @@
 import { ProjectId, SpaceId } from "@synara/contracts";
+import { LEAN_FEATURES } from "@synara/shared/leanFeatures";
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_VOID_SPACE } from "./lib/spaceGrouping";
@@ -19,6 +20,10 @@ import {
   isRailItemAvailable,
   RAIL_ORDERABLE_ITEM_IDS,
 } from "./appRail.logic";
+
+// The lean fork switches Design (canvas) and Tasks off by default; SYNARA_LEAN=off brings them back.
+const canvasItems = LEAN_FEATURES.design ? (["canvas"] as const) : [];
+const tasksItems = LEAN_FEATURES.tasks ? (["tasks"] as const) : [];
 
 describe("rail item order", () => {
   it("completes a saved order with new items and drops unknown or duplicate ids", () => {
@@ -70,7 +75,15 @@ describe("rail item order", () => {
         studioAvailable: false,
         inboxAvailable: false,
       }),
-    ).toEqual(["home", "canvas", "kanban", "tasks", "pullRequests", "jira", "automations"]);
+    ).toEqual([
+      "home",
+      ...canvasItems,
+      "kanban",
+      ...tasksItems,
+      "pullRequests",
+      "jira",
+      "automations",
+    ]);
     expect(
       buildRailItemOrder({
         order,
@@ -79,17 +92,22 @@ describe("rail item order", () => {
         studioAvailable: true,
         inboxAvailable: true,
       }),
-    ).toEqual(order);
+    ).toEqual(
+      order.filter(
+        (id) =>
+          (id !== "canvas" || LEAN_FEATURES.design) && (id !== "tasks" || LEAN_FEATURES.tasks),
+      ),
+    );
   });
 
   it("offers Inbox and Studio in Customize only where they exist", () => {
     const stable = { studioAvailable: false, inboxAvailable: false };
     expect(RAIL_ORDERABLE_ITEM_IDS.filter((id) => isRailItemAvailable(id, stable))).toEqual([
       "home",
-      "canvas",
+      ...canvasItems,
       "spaces",
       "kanban",
-      "tasks",
+      ...tasksItems,
       "pullRequests",
       "jira",
       "automations",
@@ -99,10 +117,12 @@ describe("rail item order", () => {
     );
   });
 
-  it("keeps Canvas on the rail and in Customize everywhere; Synara Pro only marks it", () => {
+  it("keeps Canvas on the rail and in Customize everywhere when Design is on; Synara Pro only marks it", () => {
     for (const studioAvailable of [false, true])
       for (const inboxAvailable of [false, true])
-        expect(isRailItemAvailable("canvas", { studioAvailable, inboxAvailable })).toBe(true);
+        expect(isRailItemAvailable("canvas", { studioAvailable, inboxAvailable })).toBe(
+          LEAN_FEATURES.design,
+        );
   });
 
   it("routes /jira to the Jira item, which owns its page layout", () => {

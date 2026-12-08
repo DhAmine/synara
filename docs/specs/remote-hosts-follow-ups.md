@@ -7,7 +7,7 @@ Read this before assuming the feature is usable end to end.
 
 ## Shipped and proven
 
-The A→B→C spine is real and covered by `apps/e2e` (8 scenarios, real API +
+The A→B→C spine is real and covered by `apps/e2e` (since removed; 8 scenarios, real API +
 real relay + real host): host enrollment and re-link key rotation, device-code
 enrollment, relay sessions with byte-identical text and binary traffic, one
 credential reused across transports, grant single-use, revocation killing a
@@ -147,4 +147,4 @@ Nothing. Items 1, 2, 4 and 5 shipped; item 3 (mDNS) is closed as won't-do with
 its research recorded above so the decision can be reopened without redoing
 the work. Every gap the epic-wide review raised is either fixed or explicitly
 declined, and the two features that shipped last — Sync-Key pairing and
-session visibility — are covered end to end by `apps/e2e` scenarios 9 and 10.
+session visibility — are covered end to end by `apps/e2e` scenarios 9 and 10 (since removed).

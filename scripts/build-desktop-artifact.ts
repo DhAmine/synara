@@ -36,7 +36,6 @@ import {
   MAC_WINDOW_MATERIAL_ADDON_STAGE_PATH,
   validateDesktopNativeBuildHost,
 } from "./lib/desktop-platform-build-config.ts";
-import { stageCloudflared } from "./lib/cloudflared.ts";
 import { preserveDependencyDiagnostics } from "./lib/desktop-bundle-files.ts";
 import { stageDesktopRuntimeResources } from "./lib/desktop-runtime-resources.ts";
 import { minifyStagedDesktopDependencies } from "./lib/desktop-stage-minify.ts";
@@ -1313,23 +1312,6 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
       ),
     );
   }
-
-  yield* timedBuildStage(
-    "cloudflared-provision",
-    Effect.tryPromise({
-      try: () =>
-        stageCloudflared(
-          path.join(stageResourcesDir, "cloudflared"),
-          options.platform,
-          options.arch,
-        ),
-      catch: (cause) =>
-        new BuildScriptError({
-          message: "Could not stage the verified Cloudflare connector.",
-          cause,
-        }),
-    }),
-  );
 
   yield* stageDesktopRuntimeResources(
     stageResourcesDir,

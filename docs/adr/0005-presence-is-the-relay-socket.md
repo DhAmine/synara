@@ -4,7 +4,7 @@ status: superseded by ADR-0010
 
 # Presence is the relay control socket; the relay dial is mandatory and singular
 
-Historical decision. [ADR 0010](0010-attempt-based-reachability.md) supersedes its presence rule; [ADR 0016](0016-managed-cloudflare-remote.md) retires the mandatory relay dial and replaces its revocation channel.
+Historical decision. [ADR 0010](0010-attempt-based-reachability.md) supersedes its presence rule; ADR 0016 (managed Cloudflare Remote, since removed) retires the mandatory relay dial and replaces its revocation channel.
 
 A host is online iff its relay control socket is currently connected. Every registered host holds a supervisor-kept relay dial — there is no relay opt-out, and no heartbeat-based presence (heartbeats lag and duplicate what the socket proves). `lastSeenAt` is historical metadata only.
 

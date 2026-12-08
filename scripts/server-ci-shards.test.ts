@@ -7,7 +7,6 @@ const serverRoot = fileURLToPath(new URL("../apps/server/", import.meta.url));
 const count = 3;
 // Expected placement must not come from the config being checked.
 const expectedPins: Record<string, number> = {
-  "src/accountLiveActivityReporter.test.ts": 2,
   // ProviderCommandReactor.test.ts was split into these seven files; all stay on shard 2.
   "src/orchestration/Layers/ProviderCommandReactor.test.ts": 2,
   "src/orchestration/Layers/ProviderCommandReactor.claudeCacheReview.test.ts": 2,

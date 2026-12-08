@@ -4,4 +4,4 @@ Each client selects the path to a host by concurrently probing candidates and pi
 
 Rejected: latency-based selection (adapts to odd networks but unpredictable) and per-network stickiness caching (faster reconnects but adds cache/invalidation state). Either can be layered on later without changing the model: candidates are still one list per host.
 
-[ADR 0016](0016-managed-cloudflare-remote.md) replaces the relay candidate with the directory-owned managed endpoint. Legacy relay labels are retained only for historical protocol fixtures.
+ADR 0016 (managed Cloudflare Remote, since removed) replaces the relay candidate with the directory-owned managed endpoint. Legacy relay labels are retained only for historical protocol fixtures.

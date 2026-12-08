@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -153,7 +153,7 @@ describe("packaged desktop startup verification", () => {
     },
   );
 
-  it("requires packaged peers and the pinned connector despite development dependencies", async () => {
+  it("requires packaged peers despite development dependencies", async () => {
     const root = mkdtempSync(join(tmpdir(), "synara-runtime-deps-test-"));
     temporaryRoots.push(root);
     const app = join(root, "app.asar");
@@ -187,20 +187,7 @@ describe("packaged desktop startup verification", () => {
     ).rejects.toThrow(/Cannot find package 'zod'/);
 
     writeZod(join(app, "node_modules"));
-    await expect(async () =>
-      verifyPackagedRuntimeDependencies(runtime, env, 5_000),
-    ).rejects.toThrow(/Packaged Cloudflare connector is missing/);
-
-    // A real executable with the wrong identity must fail before the local listener starts.
-    const connectorDirectory = join(root, "cloudflared");
-    mkdirSync(connectorDirectory);
-    copyFileSync(
-      process.execPath,
-      join(connectorDirectory, process.platform === "win32" ? "cloudflared.exe" : "cloudflared"),
-    );
-    await expect(async () =>
-      verifyPackagedRuntimeDependencies(runtime, env, 5_000),
-    ).rejects.toThrow(/Packaged Cloudflare connector version mismatch/);
+    await verifyPackagedRuntimeDependencies(runtime, env, 5_000);
   });
 
   it("bounds a runtime import that never finishes", async () => {

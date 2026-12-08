@@ -1098,29 +1098,11 @@ for a malformed shortcut) and `menuShortcuts.test.ts` (plain keys spelled only w
 `canvasLibraryStore.test.ts` also covers frame flags and order, message edit and delete
 permissions and `mark_read`.
 
-`apps/e2e/src/designCanvas.e2e.test.ts` runs the full flow against an isolated dev
-instance whose Codex binary is `apps/e2e/src/harness/codexFixture.mjs` (settings
-`providers.codex.binaryPath`, separate `homePath`). The fixture makes real MCP calls
-through the authenticated gateway during real turns; the browser drives the real UI.
-A second test runs the golden sequence with an open window: a frame, the card, the tree,
-a batch with an unknown layer (refused, naming it), the restyle alone without a revision and
-the tree again; every layer keeps its ID, order and parent, the tree reads the same but for
-the revision, the window's DOM nodes are the same objects before and after, the event
-carried the delta, and the turn's read and edit activity ends with the turn.
-Check free IPv4/IPv6 ports first and unset an inherited `SYNARA_AUTH_TOKEN` only for
-the isolated processes.
+An end-to-end harness in `apps/e2e` used to drive this flow with a fixture Codex binary
+against an isolated dev instance. It was removed with the managed Remote; recover it from
+commit b2d223698 if the flow needs that coverage again.
 
-```sh
-SYNARA_HOME=<scratch> SYNARA_PORT=3911 SYNARA_MODE=web SYNARA_NO_BROWSER=1 \
-  SYNARA_LEAN=off \
-  VITE_DEV_SERVER_URL=http://localhost:5911 DESIGN_CANVAS_FIXTURE_ROOT=<scratch> \
-  bun apps/server/src/index.ts
-(cd apps/web && PORT=5911 VITE_WS_URL=ws://localhost:3911 bun run dev)
-SYNARA_E2E_DESIGN_ORIGIN=http://127.0.0.1:3911 SYNARA_E2E_DESIGN_WEB=http://localhost:5911 \
-  SYNARA_E2E_DESIGN_HOME=<scratch> bun run --cwd apps/e2e test src/designCanvas.e2e.test.ts
-```
-
-The fixture proves the transport and tool contracts, not a live model's choices. Live runs
+That fixture proved the transport and tool contracts, not a live model's choices. Live runs
 on 2026-11-10 (Claude and Codex: a card with an SVG icon, a screenshot, a layer read, then one
 restyle) passed. Live runs on 2026-11-07 against an isolated dev instance (same flow: design two
 390×844 screens, then recolor one button) both used the guide, Google Fonts, put,

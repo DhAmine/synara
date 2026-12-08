@@ -3,16 +3,7 @@ import {
   requestLocalThreadHandoff,
   saveRemoteInvitation,
 } from "./remotePairing/cli";
-import { accountStateDirectory } from "./accountAuth";
-import { HostConnectionRegistryService } from "./hostConnections/registry";
-import { observeControllerAccount } from "./hostConnections/accountObserver";
-import { RemoteDeviceTrustRepository } from "./persistence/Services/RemoteDeviceTrust";
-import { AuthControlPlane } from "./auth/Services/AuthControlPlane";
-import {
-  accountLiveActivityEnabled,
-  accountProfileSyncUnavailableReason,
-  remoteConnectionsUnavailableReason,
-} from "./remoteFeaturePolicy";
+import { accountProfileSyncUnavailableReason } from "./remoteFeaturePolicy";
 /**
  * CliConfig - CLI/runtime bootstrap service definitions.
  *
@@ -87,11 +78,8 @@ import { Server } from "./effectServer";
 import { ServerLoggerLive } from "./serverLogger";
 import { ServerSettingsService, withoutNewThreadDefaultsOnlyChanges } from "./serverSettings";
 import { formatHostForUrl, isLoopbackHost, isWildcardHost } from "./startupAccess";
-import { startHostConnectivity } from "./hostConnectivity";
 import { startSshTrustedIngress } from "./hostConnections/sshTrustedIngress";
 import { ServerEnvironment } from "./environment/Services/ServerEnvironment";
-import { remoteTlsIdentityPath } from "./remoteTransport/certificates";
-import { superviseHostConnectivity } from "./hostConnectivitySupervisor";
 import { RemoteSessionRegistryService } from "./remoteSessions/sessionRegistry";
 import { OrchestrationEngineService } from "./orchestration/Services/OrchestrationEngine";
 import { startThreadRetentionJob } from "./threadRetention";
@@ -117,7 +105,6 @@ import {
   isAccountUsageRelevantEventType,
 } from "./accountUsageReporter";
 import { registerAccountUsageReporterNudge } from "./accountUsageReporterRegistry";
-import { createAccountLiveActivityReporter } from "./accountLiveActivityReporter";
 import { createAccountInboxReporter } from "./accountInboxReporter";
 import { RecapStatsQuery } from "./recapStats";
 import { canvasTurnEndedThread, endCanvasAgentTurn } from "./agentGateway/canvasLibraryTools";
@@ -472,8 +459,6 @@ const makeServerProgram = (input: CliInput) =>
     const localSessions = yield* SessionCredentialService;
     const serverSettings = yield* ServerSettingsService;
     const remoteSessions = yield* RemoteSessionRegistryService;
-    const remoteTrust = yield* RemoteDeviceTrustRepository;
-    const authControlPlane = yield* AuthControlPlane;
     yield* cliConfig.fixPath;
 
     const config = yield* ServerConfig;
@@ -523,45 +508,6 @@ const makeServerProgram = (input: CliInput) =>
         }),
       );
       yield* Effect.addFinalizer(() => Effect.promise(stopSshIngress));
-    } else if (!remoteConnectionsUnavailableReason(config.stateDir)) {
-      // Follows the credentials file for the server's lifetime: signing in and
-      // linking this machine starts managed remote connectivity, and unlinking
-      // stops it, with no restart in between.
-      const outboundConnections = yield* HostConnectionRegistryService;
-      const stopAccountObserver = observeControllerAccount(
-        outboundConnections,
-        accountStateDirectory(config.baseDir, config.devUrl),
-      );
-      yield* Effect.addFinalizer(() => Effect.sync(stopAccountObserver));
-      const hostConnectivity = yield* Effect.tryPromise(() =>
-        superviseHostConnectivity({
-          baseDir: accountStateDirectory(config.baseDir, config.devUrl),
-          tlsIdentityPath: remoteTlsIdentityPath(config.secretsDir),
-          start: () =>
-            startHostConnectivity({
-              config,
-              listeningPort: config.port,
-              localSessions,
-              remoteSessions,
-              remoteTrust,
-              authControlPlane,
-            }),
-          log: (message, detail) => console.warn(`[synara] ${message}`, detail ?? ""),
-        }),
-      ).pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("Host connectivity supervisor did not start.", {
-            cause: String(cause),
-          }).pipe(
-            Effect.as({
-              reconcile: () => Promise.resolve(),
-              wakeAfterRefusal: () => {},
-              stop: async () => {},
-            }),
-          ),
-        ),
-      );
-      yield* Effect.addFinalizer(() => Effect.promise(() => hostConnectivity.stop()));
     }
 
     const localUrl = `http://localhost:${config.port}`;
@@ -606,24 +552,6 @@ const makeServerProgram = (input: CliInput) =>
         ...(config.devUrl ? { devUrl: config.devUrl } : {}),
       });
       yield* Effect.addFinalizer(() => Effect.sync(() => inboxReporter.stop()));
-    }
-    if (accountLiveActivityEnabled(config.stateDir)) {
-      const activityReporter = createAccountLiveActivityReporter({
-        sql: yield* SqlClient.SqlClient,
-        baseDir: config.baseDir,
-        stateDir: config.stateDir,
-        hostIdentityPath: config.hostIdentityPath,
-        completionPreviewTrust: {
-          remoteTrust,
-          tlsIdentityPath: remoteTlsIdentityPath(config.secretsDir),
-        },
-        remoteSessions: {
-          open: () => remoteSessions.size > 0,
-          onOpened: (listener) => remoteSessions.onRemoteConnectionOpened(listener),
-        },
-        ...(config.devUrl ? { devUrl: config.devUrl } : {}),
-      });
-      yield* Effect.addFinalizer(() => Effect.sync(() => activityReporter.stop()));
     }
     // Event-driven account usage sync: every committed usage-relevant domain
     // event nudges the reporter, which debounces, recomputes recent per-minute

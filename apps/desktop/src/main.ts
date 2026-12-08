@@ -4567,20 +4567,6 @@ function backendEnv(): NodeJS.ProcessEnv {
     SYNARA_DESKTOP_SHUTDOWN_TOKEN: DESKTOP_BACKEND_SHUTDOWN_TOKEN,
     // Packaged launches supply their account authority without shell setup.
     ...(accountUrl ? { SYNARA_ACCOUNT_URL: accountUrl } : {}),
-    ...(stableAccountUrl && process.env.SYNARA_REMOTE_CONNECTIONS === undefined
-      ? { SYNARA_REMOTE_CONNECTIONS: "1" }
-      : {}),
-    ...(app.isPackaged
-      ? {
-          SYNARA_CLOUDFLARED_PATH: Path.join(
-            process.resourcesPath,
-            "cloudflared",
-            process.platform === "win32" ? "cloudflared.exe" : "cloudflared",
-          ),
-        }
-      : process.env.SYNARA_CLOUDFLARED_PATH
-        ? { SYNARA_CLOUDFLARED_PATH: process.env.SYNARA_CLOUDFLARED_PATH }
-        : {}),
   };
   // The backend runs the same login-shell probe at startup and does not begin listening
   // until it returns, so an unmarked child serializes a second ~1s hydration behind ours.

@@ -99,7 +99,6 @@ import { createSignInTiming, type SignInTiming } from "./accountSignInTiming";
 import { nudgeAccountUsageReporter } from "./accountUsageReporterRegistry";
 import { isAccountRefusal } from "./accountRefusal";
 import { exponentialBackoffMs, jitterMs } from "./backoff";
-import { nudgeHostAuthorization } from "./hostConnectivitySignals";
 import { Effect, Path as EffectPath } from "effect";
 import { deriveServerPaths } from "./config";
 import { HostSecretsCoordinator } from "./hostSecrets/coordinator";
@@ -1208,8 +1207,6 @@ export function createAccountSession(
 
     async revokeDevice(input) {
       await withSession((token, client) => client.revokeDevice(token, input.deviceId));
-      // An idle host would otherwise apply and confirm this on its slow poll.
-      nudgeHostAuthorization();
       await withLockedAccountFile(credentialDir, async () => {
         const stored = await readAccountFile(credentialDir);
         if (!stored || stored.deviceId !== input.deviceId) return;

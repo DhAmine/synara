@@ -11,13 +11,7 @@ import { BETA_ASSET_PATHS, BRAND_ASSET_PATHS } from "./brand-assets.ts";
 // (via extraFiles/extraResources): the DMG artwork, the compiled Icon Composer
 // catalog and its ICNS, and helper binaries. Copying them into prod-resources
 // would duplicate megabytes of assets inside app.asar that the app never resolves.
-const BUNDLE_ONLY_RESOURCE_ENTRIES = new Set([
-  "dmgly",
-  "Assets.car",
-  "Synara.icns",
-  "cua-driver",
-  "cloudflared",
-]);
+const BUNDLE_ONLY_RESOURCE_ENTRIES = new Set(["dmgly", "Assets.car", "Synara.icns", "cua-driver"]);
 
 export const stageDesktopRuntimeResources = Effect.fn("stageDesktopRuntimeResources")(function* (
   buildResourcesDir: string,

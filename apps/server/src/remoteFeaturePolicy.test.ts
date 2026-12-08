@@ -5,55 +5,25 @@ import {
   SYNARA_REMOTE_BUNDLE_ID,
 } from "@synara/shared/desktopIdentity";
 import {
-  accountLiveActivityEnabled,
   accountProfileSyncUnavailableReason,
+  REMOTE_CONNECTIONS_UNAVAILABLE_REASON,
   remoteConnectionsUnavailableReason,
   requireAccountProfileSync,
+  requireRemoteConnections,
 } from "./remoteFeaturePolicy";
 
 afterEach(() => vi.unstubAllEnvs());
 
-describe("Stable remote activation", () => {
-  it("requires an explicit opt-in even with a configured account origin", () => {
-    vi.stubEnv("SYNARA_DESKTOP_BUNDLE_ID", SYNARA_PRODUCTION_BUNDLE_ID);
-    vi.stubEnv("SYNARA_REMOTE_CONNECTIONS", undefined);
-    vi.stubEnv("SYNARA_ACCOUNT_URL", "https://account.example.test");
-    expect(remoteConnectionsUnavailableReason()).toBe(
-      "Remote connections are unavailable in Stable.",
-    );
-    expect(accountLiveActivityEnabled()).toBe(false);
-  });
-
-  it.each([
-    undefined,
-    "not-a-url",
-    "http://account.example.test",
-    "https://user:pass@account.example.test",
-    "https://account.example.test/api/v1",
-    "https://account.example.test/?org=one",
-    "https://account.example.test/#account",
-    "https://account.example.test?",
-    "https://account.example.test#",
-  ])("rejects a missing or invalid account origin: %s", (accountUrl) => {
-    vi.stubEnv("SYNARA_DESKTOP_BUNDLE_ID", SYNARA_PRODUCTION_BUNDLE_ID);
-    vi.stubEnv("SYNARA_REMOTE_CONNECTIONS", "1");
-    vi.stubEnv("SYNARA_ACCOUNT_URL", accountUrl);
-    expect(remoteConnectionsUnavailableReason()).toBe(
-      "Remote connections are unavailable in Stable.",
-    );
-    expect(accountLiveActivityEnabled()).toBe(false);
-  });
-
-  it("allows the configured Stable host only on the supported runtime", () => {
-    vi.stubEnv("SYNARA_DESKTOP_BUNDLE_ID", SYNARA_PRODUCTION_BUNDLE_ID);
-    vi.stubEnv("SYNARA_REMOTE_CONNECTIONS", "1");
-    vi.stubEnv("SYNARA_ACCOUNT_URL", "https://account.example.test");
-    const supportedRuntime = !process.versions.bun && process.versions.node.startsWith("24.");
-    expect(remoteConnectionsUnavailableReason()).toBe(
-      supportedRuntime ? undefined : "Remote connections require the Node 24 server runtime.",
-    );
-    expect(accountLiveActivityEnabled()).toBe(supportedRuntime);
-  });
+describe("remote connections", () => {
+  it.each([SYNARA_PRODUCTION_BUNDLE_ID, SYNARA_BETA_BUNDLE_ID, SYNARA_REMOTE_BUNDLE_ID])(
+    "are unavailable in every flavor (%s)",
+    (bundleId) => {
+      vi.stubEnv("SYNARA_DESKTOP_BUNDLE_ID", bundleId);
+      vi.stubEnv("SYNARA_REMOTE_CONNECTIONS", "1");
+      expect(remoteConnectionsUnavailableReason()).toBe(REMOTE_CONNECTIONS_UNAVAILABLE_REASON);
+      expect(() => requireRemoteConnections()).toThrow(REMOTE_CONNECTIONS_UNAVAILABLE_REASON);
+    },
+  );
 });
 
 describe("account profile activation", () => {

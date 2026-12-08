@@ -536,10 +536,6 @@
       "types": "./src/remoteCapabilities.ts",
       "import": "./src/remoteCapabilities.ts"
     },
-    "./cloudflared": {
-      "types": "./src/cloudflared.ts",
-      "import": "./src/cloudflared.ts"
-    },
     "./groupThreadState": {
       "types": "./src/groupThreadState.ts",
       "import": "./src/groupThreadState.ts"

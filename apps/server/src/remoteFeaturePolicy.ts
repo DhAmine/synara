@@ -1,42 +1,17 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { resolveConfiguredAccountUrl } from "@synara/shared/account";
 import { desktopFlavorFromBundleId } from "@synara/shared/betaFeatures";
 
 export const REMOTE_IMPORT_SUSPENSION_FILE = "remote-suspended-after-import.json";
 
-/** TLS/owner-pairing component and packaged Electron gates passed; release qualification is separate. */
-const REMOTE_V2_QUALIFIED = true;
+/**
+ * Managed remote connections (the account directory, Cloudflare tunnels and the
+ * hosts linked through them) were removed from this build. The host protocol code
+ * stays dormant behind this one switch so a self-hosted transport can reuse it.
+ */
+export const REMOTE_CONNECTIONS_UNAVAILABLE_REASON =
+  "Remote connections are not available in this build.";
 
-export function remoteConnectionsUnavailableReason(stateDir?: string): string | undefined {
-  const flavor = desktopFlavorFromBundleId(process.env.SYNARA_DESKTOP_BUNDLE_ID);
-  if (flavor === "production") {
-    // Stable needs both an explicit opt-in and a configured HTTPS account origin.
-    const configuredAccountUrl = resolveConfiguredAccountUrl({});
-    const accountUrl = configuredAccountUrl ? URL.parse(configuredAccountUrl) : null;
-    if (
-      process.env.SYNARA_REMOTE_CONNECTIONS !== "1" ||
-      accountUrl?.protocol !== "https:" ||
-      (configuredAccountUrl !== accountUrl.origin &&
-        configuredAccountUrl !== `${accountUrl.origin}/`)
-    )
-      return "Remote connections are unavailable in Stable.";
-  }
-  if (process.versions.bun || Number(process.versions.node.split(".")[0]) !== 24)
-    return "Remote connections require the Node 24 server runtime.";
-  if (flavor === "unknown" && process.env.SYNARA_REMOTE_CONNECTIONS !== "1")
-    return "Set SYNARA_REMOTE_CONNECTIONS=1 to opt in to remote connections.";
-  if (stateDir && existsSync(join(stateDir, REMOTE_IMPORT_SUSPENSION_FILE)))
-    return "Reconnect this installation after the data import.";
-  if (!REMOTE_V2_QUALIFIED)
-    return "Remote protocol v2 and owner pairing are not qualified in this build.";
-  return undefined;
-}
-
-// Keep existing non-Stable reporting behavior while applying the Stable rollout policy.
-export function accountLiveActivityEnabled(stateDir?: string): boolean {
-  const flavor = desktopFlavorFromBundleId(process.env.SYNARA_DESKTOP_BUNDLE_ID);
-  return flavor !== "production" || remoteConnectionsUnavailableReason(stateDir) === undefined;
+export function remoteConnectionsUnavailableReason(_stateDir?: string): string | undefined {
+  return REMOTE_CONNECTIONS_UNAVAILABLE_REASON;
 }
 
 export function requireRemoteConnections(stateDir?: string): void {

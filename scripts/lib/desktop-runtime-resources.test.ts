@@ -28,7 +28,6 @@ it.layer(NodeServices.layer)("stageDesktopRuntimeResources", (it) => {
         "dmgly/assets/dmg-background.png",
         "dmgly/assets/app-icon.png",
         "cua-driver/cua-driver",
-        "cloudflared/cloudflared",
       ];
 
       for (const file of [...runtimeFiles, ...bundleOnlyFiles]) {
@@ -51,7 +50,6 @@ it.layer(NodeServices.layer)("stageDesktopRuntimeResources", (it) => {
       }
       assert.equal(yield* fs.exists(path.join(runtimeResources, "dmgly")), false);
       assert.equal(yield* fs.exists(path.join(runtimeResources, "cua-driver")), false);
-      assert.equal(yield* fs.exists(path.join(runtimeResources, "cloudflared")), false);
       for (const file of bundleOnlyFiles) {
         assert.equal(
           yield* fs.readFileString(path.join(buildResources, file)),

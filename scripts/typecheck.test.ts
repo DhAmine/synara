@@ -23,7 +23,7 @@ function workspaceDirs(): string[] {
 describe("repository typecheck", () => {
   it("checks every workspace that has a tsconfig.json", () => {
     const expected = workspaceDirs().filter((dir) => existsSync(join(root, dir, "tsconfig.json")));
-    expect(expected.length).toBeGreaterThan(10);
+    expect(expected.length).toBeGreaterThan(5);
     for (const dir of expected) expect(TYPECHECK_PROJECTS).toContain(dir);
   });
 

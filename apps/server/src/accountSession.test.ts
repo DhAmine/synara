@@ -21,8 +21,7 @@ import {
 import { createAccountSession } from "./accountSession.ts";
 import { registerAccountUsageReporterNudge } from "./accountUsageReporterRegistry.ts";
 import { SYNARA_PRODUCTION_BUNDLE_ID } from "@synara/shared/desktopIdentity";
-import { generateAndPersistHostIdentity, readHostIdentity } from "./hostIdentity";
-import { importSPKI, jwtVerify } from "jose";
+import { generateAndPersistHostIdentity } from "./hostIdentity";
 
 import { isServerBetaFeatureEnabled } from "./betaFeatureGate";
 vi.mock("./betaFeatureGate", async (importOriginal) => ({
@@ -90,10 +89,6 @@ function makeClient(overrides: Partial<AccountClient>): AccountClient {
     refreshAccessToken: unimplemented("refreshAccessToken"),
     ...overrides,
   } as AccountClient;
-}
-
-function accountServiceUnavailable(): Promise<never> {
-  return Promise.reject(new Error("Account service unavailable"));
 }
 
 function meResponse(overrides: Partial<AccountMe> = {}): AccountMe {
@@ -416,111 +411,6 @@ describe("status", () => {
     }
   });
 
-  it("backs off a refused device registration and retries at once for another workspace", async () => {
-    vi.stubEnv("SYNARA_REMOTE_CONNECTIONS", "1");
-    vi.useFakeTimers({ toFake: ["performance"] });
-    try {
-      const baseDir = makeBaseDir();
-      await writeAccountCredentials(baseDir, credentials({ userId: "user_1" }));
-      const registerDevice = vi.fn(() =>
-        Promise.reject(
-          new AccountApiError({
-            code: "subscription_required",
-            status: 403,
-            message: "Remote access needs a subscription",
-          }),
-        ),
-      );
-      const session = sessionFor(
-        baseDir,
-        makeClient({
-          me: async (token) =>
-            meResponse(token === "access-2" ? { organization: { id: "org_2", name: "Team" } } : {}),
-          registerDevice,
-          startHostLink: accountServiceUnavailable,
-        }),
-      );
-
-      // Status reads keep reporting signed in, but stop re-posting the refusal.
-      for (let read = 0; read < 3; read++)
-        expect(await session.status()).toMatchObject({ state: "signed-in" });
-      expect(registerDevice).toHaveBeenCalledOnce();
-
-      // The first retry waits at most a minute; the next refusal doubles it.
-      vi.advanceTimersByTime(60_000);
-      await session.status();
-      await session.status();
-      expect(registerDevice).toHaveBeenCalledTimes(2);
-
-      // Another workspace is another registration: no waiting.
-      await writeAccountCredentials(
-        baseDir,
-        credentials({ userId: "user_1", organizationId: "org_2", accessToken: "access-2" }),
-      );
-      expect(await session.status()).toMatchObject({ state: "signed-in" });
-      expect(registerDevice).toHaveBeenCalledTimes(3);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("keeps retrying a registration that failed without a refusal", async () => {
-    vi.stubEnv("SYNARA_REMOTE_CONNECTIONS", "1");
-    const baseDir = makeBaseDir();
-    await writeAccountCredentials(baseDir, credentials({ userId: "user_1" }));
-    const registerDevice = vi.fn(accountServiceUnavailable);
-    const session = sessionFor(
-      baseDir,
-      makeClient({
-        me: async () => meResponse(),
-        registerDevice,
-        startHostLink: accountServiceUnavailable,
-      }),
-    );
-    await session.status();
-    await session.status();
-    expect(registerDevice).toHaveBeenCalledTimes(2);
-  });
-
-  // The app reads the status every ten minutes; a transient failure must not wait for that.
-  it("retries a failed enrollment in the background, but not a refused one", async () => {
-    vi.stubEnv("SYNARA_REMOTE_CONNECTIONS", "1");
-    const enroll = async (registerDevice: () => Promise<never>) => {
-      const baseDir = makeBaseDir();
-      await writeAccountCredentials(baseDir, credentials({ userId: "user_1" }));
-      const calls = vi.fn(registerDevice);
-      const session = createAccountSession({
-        baseDir,
-        accountUrl: ACCOUNT_URL,
-        client: makeClient({
-          me: async () => meResponse(),
-          registerDevice: calls,
-          startHostLink: () =>
-            Promise.reject(
-              new AccountApiError({ code: "not_host_owner", status: 403, message: "Refused" }),
-            ),
-        }),
-        enrollmentRetryBaseMs: 10,
-      });
-      await session.status();
-      expect(calls).toHaveBeenCalledOnce();
-      return { baseDir, calls };
-    };
-
-    const failed = await enroll(accountServiceUnavailable);
-    await vi.waitFor(() => expect(failed.calls.mock.calls.length).toBeGreaterThanOrEqual(2));
-    // Signing out ends the retries.
-    fs.rmSync(failed.baseDir, { recursive: true, force: true });
-
-    const refused = await enroll(() =>
-      Promise.reject(
-        new AccountApiError({ code: "subscription_required", status: 403, message: "Refused" }),
-      ),
-    );
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(refused.calls).toHaveBeenCalledOnce();
-  });
-
   // Renewal runs every few minutes; one that fails without a terminal refusal
   // is an outage to retry, not a sign-out.
   it.each([503, 401])("surfaces refresh errors with status %i", async (statusCode) => {
@@ -646,46 +536,6 @@ describe("OTP sign-in", () => {
     });
   });
 
-  it("logs each sign-in step's duration once, without secrets", async () => {
-    vi.stubEnv("SYNARA_REMOTE_CONNECTIONS", "1");
-    const baseDir = makeBaseDir();
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const session = sessionFor(
-      baseDir,
-      otpClient({
-        registerDevice: accountServiceUnavailable,
-        startHostLink: accountServiceUnavailable,
-      }),
-    );
-    try {
-      expect(await session.authenticateOtp(OTP_INPUT)).toMatchObject({ state: "signed-in" });
-      const lines = warn.mock.calls.filter(([line]) => line === "[account] session sign_in_timing");
-      expect(lines).toHaveLength(1);
-      const detail = lines[0]![1] as Record<string, unknown>;
-      expect(Object.keys(detail).toSorted()).toEqual([
-        "code_exchange_ms",
-        "credentials_ms",
-        "device_registration_ms",
-        "final_me_ms",
-        "host_link_ms",
-        "instance_ms",
-        "outcome",
-        "path",
-        "returned_ms",
-        "workspace_probe_ms",
-        "workspace_refresh_ms",
-      ]);
-      expect(detail).toMatchObject({ path: "otp", outcome: "signed_in" });
-      for (const [key, value] of Object.entries(detail))
-        if (key.endsWith("_ms")) expect(value).toEqual(expect.any(Number));
-      expect(JSON.stringify(lines)).not.toMatch(
-        /654321|access-|refresh-|user_1|org_1|ada@|https?:/,
-      );
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
   it("logs a failed sign-in's timing with the steps that ran", async () => {
     const baseDir = makeBaseDir();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -714,61 +564,6 @@ describe("OTP sign-in", () => {
         "returned_ms",
       ]);
       expect(lines[0]![1]).toMatchObject({ outcome: "failed" });
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
-  it("answers before a stalled enrollment finishes; host reads and status wait for it", async () => {
-    vi.stubEnv("SYNARA_REMOTE_CONNECTIONS", "1");
-    const baseDir = makeBaseDir();
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    let failRegistration!: (error: Error) => void;
-    const registerDevice = vi.fn(
-      () =>
-        new Promise<never>((_resolve, reject) => {
-          failRegistration = reject;
-        }),
-    );
-    const startHostLink = vi.fn(accountServiceUnavailable);
-    const listHosts = vi.fn(async () => ({ hosts: [] }));
-    const session = createAccountSession({
-      baseDir,
-      accountUrl: ACCOUNT_URL,
-      client: otpClient({
-        registerDevice,
-        startHostLink,
-        listHosts,
-        countOrganizationMembers: async () => 1,
-      }),
-      signInEnrollmentWaitMs: 20,
-    });
-    try {
-      expect(await session.authenticateOtp(OTP_INPUT)).toMatchObject({ state: "signed-in" });
-      await vi.waitFor(() => expect(registerDevice).toHaveBeenCalledOnce());
-      expect(startHostLink).not.toHaveBeenCalled();
-
-      const enrollment = session.enrollment();
-      const hosts = session.listHosts();
-      const status = session.status();
-      await new Promise((resolve) => setTimeout(resolve, 30));
-      expect(listHosts).not.toHaveBeenCalled();
-
-      failRegistration(new Error("Account service unavailable"));
-      expect(await enrollment).toMatchObject({ host: null });
-      expect(await hosts).toEqual({ hosts: [] });
-      expect(await status).toMatchObject({ state: "signed-in" });
-      // The status read joined the sign-in's enrollment instead of linking twice.
-      expect(startHostLink).toHaveBeenCalledOnce();
-      expect(startHostLink.mock.invocationCallOrder[0]).toBeLessThan(
-        listHosts.mock.invocationCallOrder[0]!,
-      );
-
-      const lines = warn.mock.calls.filter(([line]) => line === "[account] session sign_in_timing");
-      expect(lines).toHaveLength(1);
-      const detail = lines[0]![1] as Record<string, number>;
-      expect(detail).toHaveProperty("host_link_ms");
-      expect(detail.returned_ms).toBeLessThan(detail.device_registration_ms!);
     } finally {
       warn.mockRestore();
     }
@@ -828,133 +623,6 @@ describe("OTP sign-in", () => {
       });
     },
   );
-
-  it.each([
-    {
-      label: "another member of the same workspace",
-      organizationId: ORGANIZATION.id,
-      expired: false,
-      flow: "sign-in",
-    },
-    { label: "another workspace", organizationId: "org_2", expired: false, flow: "sign-in" },
-    {
-      label: "an expired session",
-      organizationId: ORGANIZATION.id,
-      expired: true,
-      flow: "sign-in",
-    },
-    {
-      label: "a previously mismatched persisted owner",
-      organizationId: ORGANIZATION.id,
-      expired: false,
-      flow: "status",
-    },
-  ])(
-    "detaches the old owner before enrolling after $label",
-    async ({ organizationId, expired, flow }) => {
-      vi.stubEnv("SYNARA_REMOTE_CONNECTIONS", "1");
-      const baseDir = makeBaseDir();
-      const identityPath = path.join(baseDir, "userdata", "secrets", "host-identity.json");
-      const previousIdentity = await generateAndPersistHostIdentity(identityPath);
-      await writeAccountCredentials(
-        baseDir,
-        credentials({
-          userId: flow === "status" ? "user_2" : "user_1",
-          ...linkedHostFields,
-        }),
-      );
-      if (expired) {
-        const expiredClient = makeClient({
-          me: async () => {
-            throw new AccountApiError({ code: "unauthorized", status: 401, message: "Expired" });
-          },
-          refreshAccessToken: async () => {
-            throw new AccountApiError({ code: "unauthorized", status: 401, message: "Spent" });
-          },
-        });
-        expect(await sessionFor(baseDir, expiredClient).status()).toEqual({ state: "signed-out" });
-        expect((await readAccountFile(baseDir))?.organizationId).toBeUndefined();
-      }
-      const currentUser = meResponse({
-        id: "user_2",
-        email: "grace@example.com",
-        organization: { ...ORGANIZATION, id: organizationId },
-      });
-      let linkProof: string | undefined;
-      const client = otpClient({
-        authenticateOtp: async () => ({
-          accessToken: "access-2",
-          refreshToken: "refresh-2",
-          user: { id: "user_2", email: currentUser.email },
-        }),
-        me: async () => currentUser,
-        startHostLink: async () => {
-          // The real API refuses another user's org/environment slot; local authority must still end.
-          if (organizationId === ORGANIZATION.id)
-            throw new AccountApiError({
-              code: "environment_already_linked",
-              status: 409,
-              message: "This environment belongs to another user",
-            });
-          return {
-            challengeId: "2f1f9dd7-56a5-45cf-b847-12e6658f3720",
-            nonce: "bm9uY2U",
-            expiresAt: new Date(Date.now() + 300_000).toISOString(),
-          };
-        },
-        completeHostLink: async ({ proof }) => {
-          linkProof = proof;
-          return { host: { ...linkedHost, id: "host_2", ownerUserId: "user_2", keyGeneration: 1 } };
-        },
-      });
-      const session = sessionFor(baseDir, client);
-      const result =
-        flow === "status"
-          ? await session.status()
-          : await session.authenticateOtp({ ...OTP_INPUT, email: currentUser.email });
-      expect(result).toMatchObject({ state: "signed-in", me: { id: "user_2" } });
-      const stored = await readAccountFile(baseDir);
-      expect(stored).toMatchObject({ userId: "user_2", organizationId });
-      const currentIdentity = await readHostIdentity(identityPath);
-      if (organizationId === ORGANIZATION.id) {
-        expect(stored?.hostId).toBeUndefined();
-        expect(currentIdentity).toBeUndefined();
-        expect(linkProof).toBeUndefined();
-        return;
-      }
-      expect(stored).toMatchObject({ hostId: "host_2", hostOwnerUserId: "user_2" });
-      expect(currentIdentity?.publicKeyPem).not.toBe(previousIdentity.publicKeyPem);
-      expect(linkProof).toBeDefined();
-      const { payload } = await jwtVerify(
-        linkProof!,
-        await importSPKI(currentIdentity!.publicKeyPem, "EdDSA"),
-        {
-          audience: `${ACCOUNT_URL}/api/v1`,
-        },
-      );
-      expect(payload.publicKeyJwk).toEqual(currentIdentity!.publicKeyJwk);
-    },
-  );
-
-  it("clears a mismatched host before an enrollment outage can preserve the old owner", async () => {
-    vi.stubEnv("SYNARA_REMOTE_CONNECTIONS", "1");
-    const baseDir = makeBaseDir();
-    const identityPath = path.join(baseDir, "userdata", "secrets", "host-identity.json");
-    await generateAndPersistHostIdentity(identityPath);
-    await writeAccountCredentials(baseDir, credentials({ userId: "user_2", ...linkedHostFields }));
-    const session = sessionFor(
-      baseDir,
-      makeClient({
-        me: async () => meResponse({ id: "user_2" }),
-        startHostLink: async () => {
-          throw new Error("Account service unavailable");
-        },
-      }),
-    );
-    expect(await session.status()).toMatchObject({ state: "signed-in", me: { id: "user_2" } });
-    expect((await readAccountFile(baseDir))?.hostId).toBeUndefined();
-    expect(await readHostIdentity(identityPath)).toBeUndefined();
-  });
 
   // A host registration belongs to the identity that made it. Signing in as
   // someone else (a different workspace) must not carry the previous

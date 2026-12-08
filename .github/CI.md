@@ -749,9 +749,9 @@ Shard  Wall (s)  Tests (s)  Import (s)  Heaviest files (s)
                                        ProviderService 24.7, accountLiveActivityReporter 22.2
 ```
 
-`apps/server/vitest.shards.ts` keeps Vitest's native slices and moves two whole
-files, `ProviderCommandReactor.test.ts` and `accountLiveActivityReporter.test.ts`,
-from shard 3 to shard 2. Every other file keeps its native shard. Averaged over
+`apps/server/vitest.shards.ts` keeps Vitest's native slices and moves the split
+`ProviderCommandReactor` files from shard 3 to shard 2 (`accountLiveActivityReporter.test.ts`,
+also moved in the run below, was since removed). Every other file keeps its native shard. Averaged over
 this run and main's run 42920466967, the projected walls are about 369 / 373 /
 373 s. This is not the rejected timing-aware sequencer: there are no timing
 hints and nothing is reordered, only two named files move. The order inside a

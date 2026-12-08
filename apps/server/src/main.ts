@@ -65,12 +65,9 @@ import {
 } from "./config";
 import {
   SYNARA_BETA_BUNDLE_ID,
-  SYNARA_REMOTE_BUNDLE_ID,
   SYNARA_DESKTOP_BUNDLE_ID_ENV,
 } from "@synara/shared/desktopIdentity";
 import { runBetaImportIfRequested } from "./betaImport";
-import { startBetaUsageSnapshotJob } from "./betaUsageSnapshot";
-import { startHostUsageSnapshotJob } from "./hostUsageSnapshot";
 import { LATEST_MIGRATION_ID } from "./persistence/Migrations";
 import { fixPath, resolveBaseDir } from "./os-jank";
 import { Open } from "./open";
@@ -716,13 +713,6 @@ const makeServerProgram = (input: CliInput) =>
             : Effect.void,
         ),
       );
-    }
-    yield* startHostUsageSnapshotJob(config.baseDir);
-    // Beta and Remote: anonymous 24h health counts for diagnostics. The desktop
-    // relays them only while sharing is on; failures never break startup.
-    const desktopBundleId = process.env[SYNARA_DESKTOP_BUNDLE_ID_ENV];
-    if (desktopBundleId === SYNARA_BETA_BUNDLE_ID || desktopBundleId === SYNARA_REMOTE_BUNDLE_ID) {
-      yield* startBetaUsageSnapshotJob(config.baseDir);
     }
     // Optional Claude OAuth keepalive. Disabled by default because it touches
     // Claude Code auth data in the background; users can opt in with

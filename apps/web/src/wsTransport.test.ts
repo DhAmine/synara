@@ -926,42 +926,6 @@ describe("WsTransport", () => {
     },
   );
 
-  it("records the outcome of a Beta import without changing its result or rejection", async () => {
-    const recordActivity = vi.fn();
-    Object.assign(window, { desktopBridge: { betaDiagnostics: { recordActivity } } });
-    const { transport, internals } = makeBareTransport();
-    const failure = new Error("import rejected");
-    let reject = false;
-    Object.assign(internals, {
-      getClient: async () => ({
-        [ORCHESTRATION_WS_METHODS.importProject]: () =>
-          reject ? Effect.fail(failure) : Effect.succeed({ imported: 3 }),
-      }),
-      getClientRuntime: () => ({ runPromise: Effect.runPromise }),
-    });
-    const params = { path: "/private/project", prompt: "never collect", id: "private-id" };
-    await expect(
-      transport.request(ORCHESTRATION_WS_METHODS.importProject, params),
-    ).resolves.toEqual({ imported: 3 });
-    reject = true;
-    await expect(transport.request(ORCHESTRATION_WS_METHODS.importProject, params)).rejects.toThrow(
-      "import rejected",
-    );
-    expect(recordActivity.mock.calls).toEqual([
-      [{ activity: "project.import", phase: "started" }],
-      [{ activity: "project.import", phase: "succeeded" }],
-      [{ activity: "project.import", phase: "started" }],
-      [{ activity: "project.import", phase: "failed" }],
-    ]);
-    recordActivity.mockImplementation(() => {
-      throw new Error("broken diagnostics bridge");
-    });
-    reject = false;
-    await expect(
-      transport.request(ORCHESTRATION_WS_METHODS.importProject, params),
-    ).resolves.toEqual({ imported: 3 });
-  });
-
   it.each(["caller", "transport"])(
     "keeps an unacknowledged send pending through settlement failures until %s cancellation",
     async (cancelSource) => {
@@ -4072,51 +4036,18 @@ describe("terminal remote recovery", () => {
   const ready = () =>
     jsonResponse(200, { ...NEGOTIATION_RESULT, remoteAttachmentId: "fresh-attachment" });
 
-  it("counts remote success only after the live RPC probe responds", async () => {
-    const track = vi.fn();
-    Object.assign(window, { desktopBridge: { productAnalytics: { track } } });
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ready()));
-    const transport = new WsTransport(remoteUrl);
-    try {
-      await waitUntil(() => expect(sockets).toHaveLength(1));
-      expect(track).not.toHaveBeenCalledWith(expect.objectContaining({ outcome: "succeeded" }));
-      sockets[0]!.serveVoidRpc();
-      await waitUntil(() => expect(transport.getState()).toBe("open"));
-      expect(track).toHaveBeenCalledWith({
-        event: "remote.connection-succeeded",
-        outcome: "succeeded",
-      });
-    } finally {
-      await transport.dispose();
-    }
-  });
-
   it.each(["revoked", "needs-sign-in", "incompatible", "stopped"] as const)(
     "pauses %s without replaying failed work when the controller resumes the same transport",
     async (state) => {
       vi.useFakeTimers();
       bindWindowTimersToCurrentGlobals();
       const fetch = vi.fn().mockResolvedValue(unavailable(state));
-      const track = vi.fn();
-      Object.assign(window, { desktopBridge: { productAnalytics: { track } } });
       vi.stubGlobal("fetch", fetch);
       const transport = new WsTransport(remoteUrl);
       try {
         await waitUntil(() => expect(transport.getState()).toBe("closed"));
         await vi.advanceTimersByTimeAsync(60_000);
         expect(fetch).toHaveBeenCalledTimes(1);
-        expect(track).toHaveBeenCalledWith(
-          expect.objectContaining({
-            event: "connection.connect",
-            outcome: "failed",
-            reason:
-              state === "incompatible"
-                ? "incompatible"
-                : state === "stopped"
-                  ? "not_accepting"
-                  : "pairing_required",
-          }),
-        );
         expect(sockets).toHaveLength(0);
         const failure = await transport
           .request(WS_METHODS.terminalClose, { threadId: "expired", terminalId: "terminal-1" })
@@ -4255,8 +4186,6 @@ describe("terminal remote recovery", () => {
   it("preserves the normal environment-read deadline on a connected but silent host", async () => {
     vi.useFakeTimers();
     bindWindowTimersToCurrentGlobals();
-    const track = vi.fn();
-    Object.assign(window, { desktopBridge: { productAnalytics: { track } } });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ready()));
     const transport = new WsTransport(remoteUrl);
     try {
@@ -4274,10 +4203,6 @@ describe("terminal remote recovery", () => {
       await vi.advanceTimersByTimeAsync(1);
       const failure = await pending;
       expect(failure).toMatchObject({ code: "WS_REQUEST_TIMEOUT" });
-      expect(track).toHaveBeenCalledWith({
-        event: "remote.connection-timeout",
-        outcome: "failed",
-      });
       await expect(transport.waitForRemoteConnectionRecovery(failure)).resolves.toBe(false);
       expect(transport.getState()).toBe("open");
     } finally {

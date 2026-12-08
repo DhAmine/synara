@@ -38,7 +38,6 @@ import type {
   SavedInboxRecapIdInput,
 } from "./inboxRecaps";
 import type { RemoteResourceReference } from "./remoteResources";
-import type { DesktopProductAnalyticsBridge } from "./productAnalytics";
 import type {
   EditorDebugStartInput,
   EditorDebugActionInput,
@@ -1063,106 +1062,7 @@ export interface DesktopAgentCursorStyle {
   readonly shadow?: string;
 }
 
-export const DESKTOP_RENDERER_ERROR_MESSAGE_MAX_LENGTH = 1024;
-export const DESKTOP_RENDERER_ERROR_STACK_MAX_LENGTH = 8 * 1024;
-
-/** Fixed, bounded exception fields accepted by Beta's diagnostics IPC. */
-export interface DesktopRendererError {
-  readonly message: string;
-  readonly stack?: string | undefined;
-}
-
-/** Fixed categories only: never carry RPC arguments, DOM text, paths, or IDs. */
-export const DesktopDiagnosticActivity = Schema.Literals([
-  "chat.send",
-  "chat.stop",
-  "chat.open",
-  "chat.unblock",
-  "workspace.change",
-  "project.create",
-  "project.import",
-  "project.import.preview",
-  "project.import.catalog",
-  "workspace.search",
-  "workspace.read",
-  "browser.open",
-  "browser.navigate",
-  "browser.resize",
-  "window.resize",
-  "transport.reconnect",
-  "renderer.ready",
-]);
-export type DesktopDiagnosticActivity = typeof DesktopDiagnosticActivity.Type;
-export const DesktopDiagnosticBreadcrumb = Schema.Struct({
-  activity: DesktopDiagnosticActivity,
-  phase: Schema.Literals(["started", "succeeded", "failed"]),
-});
-export type DesktopDiagnosticBreadcrumb = typeof DesktopDiagnosticBreadcrumb.Type;
-
-/** Updater failure categories shared by the local queue and diagnostics ingest. */
-export const DesktopUpdateFailureReason = Schema.Literals([
-  "timeout",
-  "network",
-  "http-client",
-  "http-server",
-  "manifest",
-  "release-feed",
-  "verification",
-  "cancelled",
-  "unknown",
-]);
-export type DesktopUpdateFailureReason = typeof DesktopUpdateFailureReason.Type;
-
-/** Handled failures carry fixed categories, never exception text or operation arguments. */
-export const DesktopDiagnosticIssue = Schema.Struct({
-  code: Schema.Literals([
-    "server.event-loop.stall",
-    "git.request.failed",
-    "git.branch.failed",
-    "git.commit.failed",
-    "git.push.failed",
-    "git.pr.failed",
-    "voice.record.failed",
-    "voice.transcribe.failed",
-    "claude.compaction.request-failed",
-    "claude.compaction.uncertain",
-    "claude.cache.request-failed",
-    "claude.cache.failed",
-    "claude.cache.uncertain",
-    "startup.database-locked",
-    "startup.migration-recovery-required",
-    "startup.migration-divergence-consent-required",
-    "startup.migration-runtime-identity-mismatch",
-    "startup.migration-schema-too-new",
-    "startup.migration-startup-block-invalid",
-  ]),
-  reason: Schema.optional(
-    Schema.Literals([
-      "unknown",
-      "auth",
-      "invalid-response",
-      "timeout",
-      "output-limit",
-      "live-owner",
-      "unknown-owner",
-    ]),
-  ),
-  durationMs: Schema.optional(Schema.Finite),
-});
-export type DesktopDiagnosticIssue = typeof DesktopDiagnosticIssue.Type;
-export const DESKTOP_DIAGNOSTIC_ISSUE_PREFIX = "SYNARA_DIAGNOSTIC_ISSUE ";
-export type DesktopDiagnosticReportStatus = "queued" | "sent" | "unavailable";
-
 export interface DesktopBridge {
-  productAnalytics?: DesktopProductAnalyticsBridge;
-  /** Present only when the desktop main process enables baked-in Beta diagnostics. */
-  betaDiagnostics?: {
-    rendererReady: () => void;
-    reportError: (error: DesktopRendererError) => void;
-    recordActivity?: (breadcrumb: DesktopDiagnosticBreadcrumb) => void;
-    reportIssue?: (issue: DesktopDiagnosticIssue) => Promise<string | null>;
-    getReportStatus?: (id: string) => Promise<DesktopDiagnosticReportStatus>;
-  };
   /**
    * Coordinates event-driven idle memory reclamation (V8/Oilpan GC + Blink WebCache)
    * on the desktop renderer without polling while idle or interrupting active work.

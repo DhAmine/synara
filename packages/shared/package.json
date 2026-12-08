@@ -8,10 +8,6 @@
       "types": "./src/parentBoundProcess.ts",
       "import": "./src/parentBoundProcess.ts"
     },
-    "./hostUsage": {
-      "types": "./src/hostUsage.ts",
-      "import": "./src/hostUsage.ts"
-    },
     "./projectImport": {
       "types": "./src/projectImport.ts",
       "import": "./src/projectImport.ts"
@@ -31,10 +27,6 @@
     "./inboxDay": {
       "types": "./src/inboxDay.ts",
       "import": "./src/inboxDay.ts"
-    },
-    "./diagnosticIssue": {
-      "types": "./src/diagnosticIssue.ts",
-      "import": "./src/diagnosticIssue.ts"
     },
     "./leanFeatures": {
       "types": "./src/leanFeatures.ts",

@@ -5,9 +5,7 @@ import type {
   DesktopAgentCursorStyle,
   DesktopBridge,
   DesktopComputerPreviewFrame,
-  DesktopDiagnosticActivity,
   DesktopWindowTranslucency,
-  ProductAnalyticsInput,
 } from "@synara/contracts";
 import { normalizeDesktopWsUrl, resolveDesktopWsUrlFromEnv } from "./desktopWsBridge";
 import { DESKTOP_IPC_CHANNELS } from "./ipcChannels";
@@ -23,7 +21,6 @@ let computerPreviewListenerCount = 0;
 
 interface PreloadBootConfig {
   readonly windowTranslucency: DesktopWindowTranslucency | null;
-  readonly betaDiagnosticsEnabled: boolean;
   readonly hasStorageMigrationSnapshot: boolean;
   readonly rendererIdleMemoryReclamationEnabled: boolean;
 }
@@ -42,7 +39,6 @@ function readPreloadBootConfig(): PreloadBootConfig | null {
         : null;
     return {
       windowTranslucency: translucency,
-      betaDiagnosticsEnabled: parsed.betaDiagnosticsEnabled === true,
       hasStorageMigrationSnapshot: parsed.hasStorageMigrationSnapshot === true,
       rendererIdleMemoryReclamationEnabled: parsed.rendererIdleMemoryReclamationEnabled !== false,
     };
@@ -89,26 +85,6 @@ function getWindowTranslucency(): DesktopWindowTranslucency | undefined {
 }
 
 const windowTranslucency = getWindowTranslucency();
-
-function getBetaDiagnosticsBridge(): DesktopBridge["betaDiagnostics"] {
-  try {
-    const enabled =
-      preloadBootConfig !== null
-        ? preloadBootConfig.betaDiagnosticsEnabled
-        : ipcRenderer.sendSync(IPC.betaDiagnostics.enabled) === true;
-    if (!enabled) return undefined;
-    return {
-      rendererReady: () => ipcRenderer.send(IPC.betaDiagnostics.rendererReady),
-      reportError: (error) => ipcRenderer.send(IPC.betaDiagnostics.reportError, error),
-      reportIssue: (issue) => ipcRenderer.invoke(IPC.betaDiagnostics.reportIssue, issue),
-      getReportStatus: (id) => ipcRenderer.invoke(IPC.betaDiagnostics.getReportStatus, id),
-      recordActivity: (breadcrumb) =>
-        ipcRenderer.send(IPC.betaDiagnostics.recordActivity, breadcrumb),
-    };
-  } catch {
-    return undefined;
-  }
-}
 
 function parseBrowserOpenPanelRequest(payload: unknown): BrowserUseOpenPanelRequest | null {
   if (!payload || typeof payload !== "object") {
@@ -179,27 +155,6 @@ function parseBrowserAnnotationEvent(payload: unknown): BrowserAnnotationEvent |
     return null;
   }
   return payload as BrowserAnnotationEvent;
-}
-
-const betaDiagnosticsBridge = getBetaDiagnosticsBridge();
-const productAnalyticsBridge: DesktopBridge["productAnalytics"] = {
-  getState: () => ipcRenderer.invoke(IPC.productAnalytics.getState),
-  setEnabled: (enabled) => ipcRenderer.invoke(IPC.productAnalytics.setEnabled, enabled),
-  track: (input: ProductAnalyticsInput) => ipcRenderer.send(IPC.productAnalytics.track, input),
-};
-let lastBrowserResize = -Infinity;
-function recordBrowserActivity(activity: DesktopDiagnosticActivity): void {
-  try {
-    if (!betaDiagnosticsBridge?.recordActivity) return;
-    if (activity === "browser.resize") {
-      const now = Date.now();
-      if (now - lastBrowserResize < 1_000) return;
-      lastBrowserResize = now;
-    }
-    betaDiagnosticsBridge.recordActivity({ activity, phase: "started" });
-  } catch {
-    /* best effort */
-  }
 }
 
 interface ChromiumPerformanceMemory {
@@ -281,8 +236,6 @@ const memoryReclamationBridge: NonNullable<DesktopBridge["memoryReclamation"]> =
 };
 
 contextBridge.exposeInMainWorld("desktopBridge", {
-  productAnalytics: productAnalyticsBridge,
-  ...(betaDiagnosticsBridge ? { betaDiagnostics: betaDiagnosticsBridge } : {}),
   memoryReclamation: memoryReclamationBridge,
   getWsUrl: getDesktopWsUrl,
   whenBackendReady: () => ipcRenderer.invoke(IPC.backendReady),
@@ -547,14 +500,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       },
     },
     open: (input) => {
-      recordBrowserActivity("browser.open");
       return ipcRenderer.invoke(IPC.browser.open, input);
     },
     close: (input) => ipcRenderer.invoke(IPC.browser.close, input),
     hide: (input) => ipcRenderer.invoke(IPC.browser.hide, input),
     getState: (input) => ipcRenderer.invoke(IPC.browser.getState, input),
     setPanelBounds: async (input) => {
-      recordBrowserActivity("browser.resize");
       ipcRenderer.send(IPC.browser.setBounds, input);
     },
     attachWebview: (input) => ipcRenderer.invoke(IPC.browser.attachWebview, input),
@@ -565,7 +516,6 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     captureScreenshot: (input) => ipcRenderer.invoke(IPC.browser.captureScreenshot, input),
     capturePreview: (input) => ipcRenderer.invoke(IPC.browser.capturePreview, input),
     navigate: (input) => {
-      recordBrowserActivity("browser.navigate");
       return ipcRenderer.invoke(IPC.browser.navigate, input);
     },
     reload: (input) => ipcRenderer.invoke(IPC.browser.reload, input),

@@ -1,13 +1,11 @@
-import { Schema } from "effect";
-import { ReliabilityInput, type ReliabilityCode } from "@synara/contracts";
+import type { ReliabilityCode } from "@synara/contracts";
 
 const lastReport = new Map<ReliabilityCode, number>();
 const PEER_REPORT_INTERVAL_MS = 30_000;
 const HOST_STATE_REPORT_INTERVAL_MS = 10 * 60_000;
 /**
  * Codes a retry loop or unauthenticated peer can repeat. Each is limited to one
- * report per window so churn cannot flood desktop IPC or its durable spool; the
- * totals count reporting windows, not every occurrence.
+ * log line per window so churn cannot flood the server log.
  */
 const REPORT_INTERVAL_MS: ReadonlyMap<ReliabilityCode, number> = new Map([
   ["remote.ingress_socket_error", PEER_REPORT_INTERVAL_MS],
@@ -25,14 +23,9 @@ const REPORT_INTERVAL_MS: ReadonlyMap<ReliabilityCode, number> = new Map([
   ["remote.connector_exited", HOST_STATE_REPORT_INTERVAL_MS],
 ]);
 
-/** The desktop owns consent, persistence and network delivery. */
-export function reportReliabilityIssue(
-  code: ReliabilityCode,
-  options?: { logLocally: boolean },
-): void {
+/** Logs a fixed reliability code to the local server log. Nothing leaves the machine. */
+export function reportReliabilityIssue(code: ReliabilityCode): void {
   try {
-    const canSend = process.connected && process.send;
-    if (!Schema.is(ReliabilityInput)({ code }) || (!canSend && !options?.logLocally)) return;
     const interval = REPORT_INTERVAL_MS.get(code);
     if (interval !== undefined) {
       const now = performance.now();
@@ -40,13 +33,8 @@ export function reportReliabilityIssue(
       if (previous !== undefined && now - previous < interval) return;
       lastReport.set(code, now);
     }
-    if (options?.logLocally) console.warn(`[synara] Reliability issue: ${code}`);
-    if (canSend) {
-      process.send?.({ type: "synara:reliability", issue: { code } }, () => {
-        // A retiring parent must never turn reporting into an uncaught IPC error.
-      });
-    }
+    console.warn(`[synara] Reliability issue: ${code}`);
   } catch {
-    // Headless servers and a closed desktop keep ordinary local logging.
+    // Logging must never fail the caller.
   }
 }

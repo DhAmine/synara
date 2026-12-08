@@ -21,8 +21,6 @@ describe("Web Unit pre-bundle entries", () => {
     expect(contractsEntries()).toEqual([
       "@synara/contracts",
       "@synara/contracts/composerSlashCommands",
-      "@synara/contracts/hostUsage",
-      "@synara/contracts/productAnalytics",
       "@synara/contracts/reliability",
       "@synara/contracts/uiLocale",
     ]);

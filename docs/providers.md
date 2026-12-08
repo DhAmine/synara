@@ -85,8 +85,6 @@ native process cleanup on every platform or survive an immediate process kill.
 The desktop app also bounds its native-input and local-service shutdown stages
 so a stalled helper can release the desktop instance lock. The backend retains
 its own graceful shutdown and process-exit checks.
-Opted-in desktop installations report fixed recovery failure categories through
-the [anonymous reliability lane](diagnostics.md#anonymous-reliability-reports).
 
 ## Usage-limit recovery
 

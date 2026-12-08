@@ -67,7 +67,7 @@ export function acceptRemotePairing(
   let pendingFrames = 0;
   let handling = Promise.resolve();
   let deadline = setTimeout(() => {
-    reportReliabilityIssue("remote.pairing_handshake_timeout", { logLocally: true });
+    reportReliabilityIssue("remote.pairing_handshake_timeout");
     socket.close(1008, "Pairing timed out");
   }, 15_000);
   const sendStatus = async () => {
@@ -211,7 +211,6 @@ export function acceptRemotePairing(
       } catch (cause) {
         reportReliabilityIssue(
           cause instanceof HostTokenIssuedInFutureError ? "remote.pairing_clock_skew" : failure,
-          { logLocally: true },
         );
         // Never echo invitation secrets, proofs or key material in close reasons.
         socket.close(1008, "Pairing failed. Check the invitation on the host.");

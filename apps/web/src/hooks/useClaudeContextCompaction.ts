@@ -1,7 +1,6 @@
 import type { MessageId, ThreadId } from "@synara/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toastManager, reportToastIssue } from "../components/ui/toast";
-import { diagnosticIssueReason } from "../lib/rendererErrorDiagnostics";
+import { toastManager } from "../components/ui/toast";
 import { newCommandId, newMessageId } from "../lib/utils";
 import { useClaudeCompactionRequests } from "../lib/claudeCompactionRequests";
 import { readNativeApi } from "../nativeApi";
@@ -121,7 +120,6 @@ export function useClaudeContextCompaction({
     inFlightThreadIdsRef.current.add(threadId);
     setSubmittingThreadIds((current) => new Set([...current, threadId]));
     onBegin({ expectedUserMessageId: messageId });
-    const startedAt = performance.now();
     // `.finally` instead of try/finally: React Compiler skips hooks and components that use it.
     return (async () => {
       try {
@@ -147,7 +145,7 @@ export function useClaudeContextCompaction({
           error.code === "ORCHESTRATION_COMMAND_REJECTED";
         if (rejected) useClaudeCompactionRequests.getState().forget(threadId, command.commandId);
         if (activeThreadIdRef.current === threadId) onFailure();
-        const toastId = toastManager.add({
+        toastManager.add({
           type: "error",
           title: rejected
             ? t("common:couldNotRequestCompaction")
@@ -156,11 +154,6 @@ export function useClaudeContextCompaction({
             rejected && error instanceof Error
               ? error.message
               : t("common:retryToConfirmTheSameRequestASecondCompaction"),
-        });
-        reportToastIssue(toastId, {
-          code: rejected ? "claude.compaction.request-failed" : "claude.compaction.uncertain",
-          reason: diagnosticIssueReason(error),
-          durationMs: performance.now() - startedAt,
         });
         return false;
       }

@@ -15,7 +15,6 @@ vi.mock("../nativeApi", () => ({
 }));
 vi.mock("../components/ui/toast", () => ({
   toastManager: { add: mocks.toast },
-  reportToastIssue: vi.fn(),
 }));
 const threadId = ThreadId.makeUnsafe("claude-compact-thread");
 const thread = makeThread({

@@ -150,7 +150,7 @@ jobs:
       matrix:
         include:
           - pkg: core
-            filters: "--filter=@synara/contracts --filter=@synara/shared --filter=@synara/scripts --filter=@synara/desktop --filter=@synara/analytics"
+            filters: "--filter=@synara/contracts --filter=@synara/shared --filter=@synara/scripts --filter=@synara/desktop"
             test-args: ""
             # Replays the hot-path compiler guard's events for unchanged modules
             # (apps/web/src/test/compilerEventCache.ts); edited ones compile.
@@ -468,13 +468,6 @@ jobs:
       - name: Check portable bundle size budgets
         if: steps.changes.outputs.code == 'true'
         run: bun run bundle-size:check
-
-      - name: Build analytics dashboard and bundle Worker
-        if: steps.changes.outputs.code == 'true'
-        run: |
-          bun run --cwd apps/analytics build
-          cd apps/analytics
-          bunx wrangler deploy --dry-run
 
       - name: Verify browser navigation preserves composer focus
         if: steps.changes.outputs.code == 'true'

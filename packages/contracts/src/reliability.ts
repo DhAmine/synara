@@ -1,6 +1,7 @@
+// Fixed reliability issue codes the server logs locally.
 import * as Schema from "effect/Schema";
 
-// Keep new Remote host failure signals on the desktop Beta channel.
+// Remote host failure signals.
 const BETA_HOST_RELIABILITY_CODES = [
   "remote.admission_refused",
   "remote.pairing_invitation_failed",
@@ -46,67 +47,3 @@ export const RELIABILITY_CODES = [
 export const ReliabilityCode = Schema.Literals(RELIABILITY_CODES);
 export type ReliabilityCode = typeof ReliabilityCode.Type;
 export const isReliabilityCode = Schema.is(ReliabilityCode);
-
-export const ReliabilityInput = Schema.Struct({ code: ReliabilityCode }).annotate({
-  parseOptions: { onExcessProperty: "error" },
-});
-export type ReliabilityInput = typeof ReliabilityInput.Type;
-export const decodeReliabilityInput = Schema.decodeUnknownSync(ReliabilityInput);
-
-export const ReliabilityDay = Schema.String.check(
-  Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/),
-  Schema.makeFilter((day) => {
-    const date = new Date(`${day}T00:00:00.000Z`);
-    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day;
-  }),
-);
-
-export const isReliabilityDay = Schema.is(ReliabilityDay);
-
-export const ReliabilityReleaseVersion = Schema.String.check(
-  Schema.isMaxLength(64),
-  Schema.isPattern(
-    /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:beta|remote|alpha|canary|rc)\.(?:0|[1-9][0-9]*))?$/,
-  ),
-);
-
-export const isReliabilityReleaseVersion = Schema.is(ReliabilityReleaseVersion);
-
-export const ReliabilityPlatform = Schema.Literals(["darwin", "win32", "linux", "other"]);
-export type ReliabilityPlatform = typeof ReliabilityPlatform.Type;
-export const isReliabilityPlatform = Schema.is(ReliabilityPlatform);
-
-export const ReliabilityChannel = Schema.Literals(["stable", "beta", "remote"]);
-export type ReliabilityChannel = typeof ReliabilityChannel.Type;
-export const isReliabilityChannel = Schema.is(ReliabilityChannel);
-
-const betaHostReliabilityCodes: ReadonlySet<ReliabilityCode> = new Set(BETA_HOST_RELIABILITY_CODES);
-
-/** Legacy codes retain their existing channels. New host failure codes are Beta-only. */
-export function isReliabilityCodeAllowedForChannel(
-  code: ReliabilityCode,
-  channel: ReliabilityChannel,
-): boolean {
-  return channel === "beta" || !betaHostReliabilityCodes.has(code);
-}
-
-export const RELIABILITY_MAX_RECORD_AGE_DAYS = 7;
-export const RELIABILITY_MAX_EVENTS_PER_POST = 50;
-export const RELIABILITY_MAX_BODY_BYTES = 64 * 1024;
-
-/** A short-lived random receipt deduplicates delivery without identifying an installation. */
-export const ReliabilityRecord = Schema.Struct({
-  v: Schema.Literal(1),
-  id: Schema.String.check(Schema.isUUID(4)),
-  day: ReliabilityDay,
-  code: ReliabilityCode,
-  channel: ReliabilityChannel,
-  appVersion: ReliabilityReleaseVersion,
-  platform: ReliabilityPlatform,
-})
-  .check(
-    Schema.makeFilter(({ code, channel }) => isReliabilityCodeAllowedForChannel(code, channel)),
-  )
-  .annotate({ parseOptions: { onExcessProperty: "error" } });
-export type ReliabilityRecord = typeof ReliabilityRecord.Type;
-export const decodeReliabilityRecord = Schema.decodeUnknownSync(ReliabilityRecord);

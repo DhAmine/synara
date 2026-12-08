@@ -490,20 +490,8 @@ visible trail no longer subscribes. First use can request macOS audio access.
 
 ## Diagnostics
 
-Beta builds ship always-on technical diagnostics — fixed crash/error categories plus fixed
-health counts (projects and active threads) — while stable
-builds never enable the Beta diagnostics sender. Stable and Beta separately offer
-default-off product analytics through Settings → General → Privacy.
-
-Synara Remote shares usage and diagnostics by default: the same technical-only diagnostic events
-and product events such as daily activity, feature use,
-connection, pairing and turn outcomes with a fixed failure category. **Share usage
-and diagnostics** in Settings → General → Privacy turns both off and clears unsent
-events. Chats, prompts, replies, files, credentials, log excerpts and raw memory are never
-part of telemetry, including Beta diagnostics. Product identifiers are random per
-installation and unrelated to login or billing. See
-[diagnostics.md](docs/diagnostics.md) for exactly what is collected, what usage
-counters exclude, and how the Cloudflare ingest works.
+No build sends telemetry, product analytics or diagnostics anywhere. Crash and
+reliability details stay in the local logs under each app's home directory.
 
 ## Data
 

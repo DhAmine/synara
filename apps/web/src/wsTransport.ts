@@ -6,14 +6,6 @@ import { readWorkspaceFrame } from "./lib/hosts/workspaceFrame";
 // Exports: WsTransport plus stream-selection helpers used by tests.
 
 import {
-  ProductTurnObserver,
-  productRpcActivity,
-  trackProductAnalytics,
-  trackReliabilityIssue,
-} from "./lib/productAnalytics";
-import { recordRendererActivity, rendererRpcActivity } from "./lib/rendererErrorDiagnostics";
-
-import {
   ORCHESTRATION_STREAM_OVERFLOW_CODE,
   ORCHESTRATION_WS_CHANNELS,
   ORCHESTRATION_WS_METHODS,
@@ -1137,8 +1129,7 @@ export class WsTransport {
   // transport never sends a request the server would reject for capacity.
   private readonly unaryRequestQueue = new RpcRequestQueue<WsRequestClass>(WS_REQUEST_CLASS_LIMITS);
   private readonly explicitUrl: string | null;
-  private readonly productTurns = new ProductTurnObserver();
-  private readonly analyticsMode: "local" | "remote";
+  private readonly connectionMode: "local" | "remote";
   private readonly listeners = new Map<string, Set<(message: WsPush) => void>>();
   private readonly stateListeners = new Set<(state: WsTransportState) => void>();
   private readonly compatibilityListeners = new Set<(issue: WsCompatibilityError | null) => void>();
@@ -1330,7 +1321,7 @@ export class WsTransport {
       desktopWsUrl: window.desktopBridge?.getWsUrl?.(),
       browserOverride: readLocalBackendUncompressedOverride(),
     });
-    this.analyticsMode = new URL(this.explicitUrl).pathname.startsWith("/ws/remote/")
+    this.connectionMode = new URL(this.explicitUrl).pathname.startsWith("/ws/remote/")
       ? "remote"
       : "local";
     this.protocolOpenTimeoutMs = options?.protocolOpenTimeoutMs;
@@ -1341,7 +1332,7 @@ export class WsTransport {
       if (this.reconnectWakeController && !this.reconnectWakeController.signal.aborted) {
         // The controller rejects an early dial even when the network is back.
         if (this.remoteRetryNotBefore > Date.now()) return;
-        if (this.analyticsMode === "local") this.reconnectFailures = 0;
+        if (this.connectionMode === "local") this.reconnectFailures = 0;
         this.reconnectWakeController.abort();
       }
     };
@@ -1382,57 +1373,7 @@ export class WsTransport {
     params?: unknown,
     options?: WsRequestOptions,
   ): Promise<T> {
-    const activity = rendererRpcActivity(method, params);
-    const productActivity = productRpcActivity(method, params);
-    const startedAt = performance.now();
-    if (activity) recordRendererActivity(activity, "started");
-    try {
-      const result = await this.requestInternal<T>(method, params, options);
-      if (activity) recordRendererActivity(activity, "succeeded");
-      if (productActivity)
-        trackProductAnalytics({
-          ...productActivity,
-          outcome: "succeeded",
-          mode: this.analyticsMode,
-          ...(productActivity.event === "feature.used"
-            ? {}
-            : { durationMs: Math.round(performance.now() - startedAt) }),
-        });
-      return result;
-    } catch (error) {
-      if (activity) recordRendererActivity(activity, "failed");
-      if (
-        this.analyticsMode === "remote" &&
-        method === WS_METHODS.serverGetEnvironment &&
-        error instanceof WsTransportRequestInterruptedError &&
-        error.code === "WS_REQUEST_TIMEOUT"
-      ) {
-        trackProductAnalytics({ event: "remote.connection-timeout", outcome: "failed" });
-      }
-      if (productActivity) {
-        const cancelled = options?.signal?.aborted === true;
-        trackProductAnalytics({
-          ...productActivity,
-          outcome: cancelled ? "cancelled" : "failed",
-          mode: this.analyticsMode,
-          ...(productActivity.event === "feature.used"
-            ? {}
-            : { durationMs: Math.round(performance.now() - startedAt) }),
-          ...(cancelled || productActivity.event === "feature.used"
-            ? {}
-            : {
-                // Timed out, dropped before the host answered, or refused by the host.
-                reason:
-                  error instanceof WsTransportRequestInterruptedError
-                    ? error.code === "WS_REQUEST_TIMEOUT"
-                      ? "timeout"
-                      : "unreachable"
-                    : "other",
-              }),
-        });
-      }
-      throw error;
-    }
+    return this.requestInternal<T>(method, params, options);
   }
 
   private async requestInternal<T = unknown>(
@@ -1645,7 +1586,6 @@ export class WsTransport {
           this.recovery.episodeRef ?? undefined,
         );
         if (transportFailure !== null) {
-          recordRendererActivity("transport.reconnect", "started");
           failure = new WsTransportRequestInterruptedError({
             message: formatTransportFailureMessage(transportFailure.ref),
             code: "WS_REQUEST_RECONNECTED",
@@ -1658,7 +1598,6 @@ export class WsTransport {
           isRuntimeInterruptFailure(error) ||
           Schema.is(RpcClientError.RpcClientError)(error)
         ) {
-          recordRendererActivity("transport.reconnect", "started");
           failure = new WsTransportRequestInterruptedError({
             message: `WebSocket RPC ${method} was interrupted by a transport reconnect.`,
             code: "WS_REQUEST_RECONNECTED",
@@ -1681,8 +1620,6 @@ export class WsTransport {
         try {
           return (await this.settleTurnDispatch(uncertainTurn, requestOptions.signal)) as T;
         } catch (settlementError) {
-          if (!(settlementError instanceof WsTransportRpcError))
-            trackReliabilityIssue("chat.settlement_unavailable");
           if (
             !(settlementError instanceof WsTransportRpcError) &&
             (this.lifetime.signal.aborted || requestOptions.signal?.aborted)
@@ -2030,8 +1967,6 @@ export class WsTransport {
     this.resolveInitialServerSettingsWaiters(null);
     const sessionVersion = ++this.sessionVersion;
     const remoteRecoveryVersion = this.remoteRecoveryVersion;
-    const analyticsEvent = sessionVersion === 1 ? "connection.connect" : "connection.reconnect";
-    const startedAt = performance.now();
     // Reconnects reuse the cached negotiation while the server generation is
     // unchanged, so a reconnect costs exactly one WebSocket handshake.
     const cachedCompatibility = this.compatibility?.remoteAttachmentId ? null : this.compatibility;
@@ -2083,22 +2018,6 @@ export class WsTransport {
         this.adoptNegotiation(compatibility);
         this.noteFeatureSessionAdopted();
         this.setState("open");
-        if (this.analyticsMode === "remote") {
-          trackProductAnalytics({
-            event:
-              sessionVersion === 1
-                ? "remote.connection-succeeded"
-                : "remote.reconnection-succeeded",
-            outcome: "succeeded",
-          });
-        } else {
-          trackProductAnalytics({
-            event: analyticsEvent,
-            outcome: "succeeded",
-            mode: this.analyticsMode,
-            durationMs: Math.round(performance.now() - startedAt),
-          });
-        }
       }
       return client;
     })().catch((error) => {
@@ -2109,16 +2028,14 @@ export class WsTransport {
           this.remoteRetryNotBefore = Date.now() + error.retryAfterMs;
         }
         if (
-          this.analyticsMode === "remote" &&
+          this.connectionMode === "remote" &&
           isTerminalConnectionFailure(error) &&
           controllerRecovered
         ) {
           error = new Error("Remote host negotiation unavailable");
         }
         const compatibilityError = getTerminalCompatibilityError(error);
-        const terminalState =
-          error instanceof RemoteConnectionUnavailableError ? error.state : null;
-        if (this.analyticsMode === "remote" && isTerminalConnectionFailure(error)) {
+        if (this.connectionMode === "remote" && isTerminalConnectionFailure(error)) {
           let resume!: () => void;
           const resumed = new Promise<void>((resolve) => {
             resume = resolve;
@@ -2126,20 +2043,6 @@ export class WsTransport {
           this.remoteConnectionPause = { error, resumed, resume };
           this.clearRecoveryEscalationTimer();
         }
-        trackProductAnalytics({
-          event: analyticsEvent,
-          outcome: "failed",
-          mode: this.analyticsMode,
-          durationMs: Math.round(performance.now() - startedAt),
-          reason:
-            compatibilityError || terminalState === "incompatible"
-              ? "incompatible"
-              : terminalState === "stopped"
-                ? "not_accepting"
-                : terminalState !== null
-                  ? "pairing_required"
-                  : "unreachable",
-        });
         this.setCompatibility(null);
         if (compatibilityError) {
           this.setCompatibilityIssue(compatibilityError);
@@ -2155,7 +2058,7 @@ export class WsTransport {
 
   /** Resume only after the controller verifies this same host relationship. */
   resumeRemoteConnection(options?: { readonly automatic?: boolean }): void {
-    if (this.disposed || this.analyticsMode !== "remote" || this.isRecoveryTripped()) return;
+    if (this.disposed || this.connectionMode !== "remote" || this.isRecoveryTripped()) return;
     const pause = this.remoteConnectionPause;
     // Controller liveness cannot repair this renderer's protocol. In particular,
     // a 426 before remote prepare can leave an older relationship marked healthy.
@@ -2185,7 +2088,7 @@ export class WsTransport {
 
   /** Bootstrap waits between bounded reads, retaining this frame and its owners. */
   async waitForRemoteConnectionRecovery(error: unknown): Promise<boolean> {
-    if (this.analyticsMode !== "remote" || !isTerminalConnectionFailure(error)) return false;
+    if (this.connectionMode !== "remote" || !isTerminalConnectionFailure(error)) return false;
     if (this.disposed) throw new Error("Transport disposed");
     const pause = this.remoteConnectionPause;
     if (pause) await awaitWithAbort(pause.resumed, this.lifetime.signal);
@@ -2609,7 +2512,7 @@ export class WsTransport {
       this.maybeLogRecoveryEscalation();
       this.setState("connecting");
       const delayMs =
-        this.analyticsMode === "remote"
+        this.connectionMode === "remote"
           ? Math.max(
               getReconnectRetryDelayMs(this.reconnectFailures, MAX_REMOTE_RECONNECT_RETRY_MS),
               this.remoteRetryNotBefore - Date.now(),
@@ -2679,16 +2582,6 @@ export class WsTransport {
   }
 
   private emit<C extends WsPushChannel>(channel: C, data: WsPushMessage<C>["data"]): void {
-    try {
-      if (channel === ORCHESTRATION_WS_CHANNELS.domainEvent) {
-        this.productTurns.observe(data as OrchestrationEvent, this.analyticsMode);
-      } else if (channel === ORCHESTRATION_WS_CHANNELS.threadEvent) {
-        const item = data as OrchestrationThreadStreamItem;
-        if (item.kind === "event") this.productTurns.observe(item.event, this.analyticsMode);
-      }
-    } catch {
-      // Optional analytics must not interrupt delivery of a valid stream item.
-    }
     const message = {
       type: "push" as const,
       sequence: ++this.sequence,

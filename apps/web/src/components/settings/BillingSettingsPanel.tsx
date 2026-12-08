@@ -30,7 +30,6 @@ import {
   ExternalLinkIcon,
   UserIcon,
 } from "~/lib/icons";
-import { trackReliabilityIssue } from "~/lib/productAnalytics";
 import { ensureNativeApi } from "~/nativeApi";
 import { useAccountDialogStore } from "../account/accountDialogStore";
 import { Badge } from "../ui/badge";
@@ -154,7 +153,6 @@ function BillingAccountPanel({ status, scope }: { status: AccountStatus | null; 
             });
           }
         } catch (cause) {
-          trackReliabilityIssue("billing.redirect_failed");
           if (mounted.current) {
             const fallback = sandbox
               ? t("settings:testBillingOpenFailed")

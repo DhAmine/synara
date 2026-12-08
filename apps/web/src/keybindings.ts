@@ -13,7 +13,6 @@ import {
 } from "@synara/contracts";
 import { isKeyboardShortcutsHelpChord } from "@synara/shared/browserShortcuts";
 import { isUnassignedKeybindingShortcut } from "@synara/shared/keybindingRules";
-import { trackShortcutCommand } from "./lib/productAnalytics";
 import { isMacPlatform, isWindowsPlatform } from "./lib/utils";
 
 export interface ShortcutEventLike {
@@ -731,11 +730,7 @@ export function resolveShortcutCommand(
   options?: ShortcutMatchOptions,
 ): string | null {
   if (dispatchSuspensions > 0 || isShortcutClaimed(event)) return null;
-  const command = resolveShortcutCommandUntracked(event, keybindings, options);
-  if (command !== null && typeof event === "object" && event !== null) {
-    trackShortcutCommand(event, command);
-  }
-  return command;
+  return resolveShortcutCommandUntracked(event, keybindings, options);
 }
 
 function resolveShortcutCommandUntracked(

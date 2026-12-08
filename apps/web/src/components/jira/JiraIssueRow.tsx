@@ -16,7 +16,7 @@ import { useTranslation } from "~/i18n";
 import { formatRelativeTime } from "~/lib/relativeTime";
 import { cn } from "~/lib/utils";
 import { SIDEBAR_ROW_HOVER_CLASS_NAME } from "~/sidebarRowStyles";
-import { JiraPriorityLabel, JiraStatusPill } from "./JiraIssueBits";
+import { JiraIssueTypeIcon, JiraPriorityLabel, JiraStatusPill } from "./JiraIssueBits";
 
 export function JiraIssueRow({
   issue,
@@ -70,7 +70,12 @@ export function JiraIssueRow({
           category={issue.statusCategory}
           className="max-w-[9rem]"
         />
-        <JiraPriorityLabel name={issue.priorityName} showName={false} className="shrink-0" />
+        <JiraPriorityLabel
+          name={issue.priorityName}
+          iconUrl={issue.priorityIconUrl}
+          showName={false}
+          className="shrink-0"
+        />
         {showAssignee ? (
           <span className="min-w-0 truncate">{issue.assigneeName ?? "Unassigned"}</span>
         ) : null}
@@ -84,7 +89,10 @@ export function JiraIssueRow({
             </time>
           </>
         ) : null}
-        <span className="ml-auto shrink-0 pl-1 tabular-nums opacity-80">{issue.key}</span>
+        <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-1">
+          <JiraIssueTypeIcon name={issue.issueTypeName} iconUrl={issue.issueTypeIconUrl} />
+          <span className="tabular-nums opacity-80">{issue.key}</span>
+        </span>
       </span>
     </button>
   );

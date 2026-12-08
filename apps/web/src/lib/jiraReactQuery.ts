@@ -43,6 +43,7 @@ export const jiraQueryKeys = {
   myself: ["jira", "myself"] as const,
   projectStatuses: (projectKey: string) => ["jira", "project-statuses", projectKey] as const,
   issueTypes: (projectKey: string) => ["jira", "issue-types", projectKey] as const,
+  icon: (url: string) => ["jira", "icon", url] as const,
   projectUsers: (projectKey: string, scope: "assignable" | "any", query: string) =>
     ["jira", "project-users", projectKey, scope, query] as const,
   assignableUsers: (issueKey: string, query: string) =>
@@ -153,6 +154,18 @@ export function jiraIssueTypesQueryOptions(projectKey: string | null) {
     enabled: projectKey !== null,
     staleTime: 10 * 60_000,
     retry: retryJira,
+  });
+}
+
+/** A Jira icon (issue type, priority) as a `data:` URL; icons never change, so load once. */
+export function jiraIconQueryOptions(url: string | null | undefined) {
+  return queryOptions({
+    queryKey: jiraQueryKeys.icon(url ?? ""),
+    queryFn: () => ensureNativeApi().jira.getIcon({ url: url ?? "" }),
+    enabled: Boolean(url),
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 60 * 60_000,
+    retry: false,
   });
 }
 

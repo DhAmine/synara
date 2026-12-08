@@ -303,6 +303,10 @@ export const makeJiraService = (options: { readonly fetch?: JiraFetch } = {}) =>
         ),
       editIssue,
       listIssueTypes: (input) => withClient((jira) => jira.listIssueTypes(input.projectKey)),
+      getIcon: (input) =>
+        withClient((jira) =>
+          jira.fetchIcon(input.url).pipe(Effect.map((dataUrl) => ({ dataUrl }))),
+        ),
       createIssue,
       searchUsers: (input) =>
         withClient((jira) => jira.searchProjectUsers(input.projectKey, input.query, input.scope)),

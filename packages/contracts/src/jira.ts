@@ -99,6 +99,9 @@ export const JiraIssueSummary = Schema.Struct({
   statusCategory: JiraStatusCategory,
   priorityName: Schema.NullOr(Schema.String),
   issueTypeName: Schema.NullOr(Schema.String),
+  /** Jira's own icon for the type and the priority, on the Jira site (needs sign-in to load). */
+  issueTypeIconUrl: Schema.optional(Schema.NullOr(Schema.String)),
+  priorityIconUrl: Schema.optional(Schema.NullOr(Schema.String)),
   assigneeName: Schema.NullOr(Schema.String),
   assignee: Schema.NullOr(JiraUser),
   projectKey: Schema.NullOr(Schema.String),
@@ -169,6 +172,16 @@ export type JiraProjectStatus = typeof JiraProjectStatus.Type;
 
 export const JiraProjectInput = Schema.Struct({ projectKey: JiraProjectKey });
 export type JiraProjectInput = typeof JiraProjectInput.Type;
+
+/** An icon URL Jira returned (issue type, priority); the server loads it with the login. */
+export const JiraIconInput = Schema.Struct({
+  url: Schema.String.check(Schema.isMaxLength(2048)),
+});
+export type JiraIconInput = typeof JiraIconInput.Type;
+
+/** The icon as a `data:` URL, so the page can show it without Jira credentials. */
+export const JiraIcon = Schema.Struct({ dataUrl: Schema.String });
+export type JiraIcon = typeof JiraIcon.Type;
 
 export const JiraAssignableUsersInput = Schema.Struct({
   issueKey: JiraIssueKey,

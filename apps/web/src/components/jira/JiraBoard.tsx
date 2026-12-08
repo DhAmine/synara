@@ -50,6 +50,7 @@ import { formatRelativeTime } from "~/lib/relativeTime";
 import { cn } from "~/lib/utils";
 import {
   JIRA_SURFACE_CLASS_NAME,
+  JiraIssueTypeIcon,
   JiraPriorityLabel,
   JiraStatusPill,
   JiraUserAvatar,
@@ -130,9 +131,14 @@ function JiraBoardCardView({
           "flex min-h-5 min-w-0 items-center gap-2",
         )}
       >
-        <span className="shrink-0 tabular-nums">{issue.key}</span>
+        <JiraIssueTypeIcon name={issue.issueTypeName} iconUrl={issue.issueTypeIconUrl} />
+        <span className="-ml-0.5 shrink-0 tabular-nums">{issue.key}</span>
         {issue.priorityName ? (
-          <JiraPriorityLabel name={issue.priorityName} className="min-w-0" />
+          <JiraPriorityLabel
+            name={issue.priorityName}
+            iconUrl={issue.priorityIconUrl}
+            className="min-w-0"
+          />
         ) : null}
         {handlers ? (
           <Button

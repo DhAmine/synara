@@ -791,6 +791,7 @@ export function createWsNativeApi(): NativeApi {
       assignIssue: (input) => executionRequest(WS_METHODS.jiraAssignIssue, input),
       editIssue: (input) => executionRequest(WS_METHODS.jiraEditIssue, input),
       listIssueTypes: (input) => executionRequest(WS_METHODS.jiraListIssueTypes, input),
+      getIcon: (input) => executionRequest(WS_METHODS.jiraGetIcon, input),
       createIssue: (input) => executionRequest(WS_METHODS.jiraCreateIssue, input),
       searchUsers: (input) => executionRequest(WS_METHODS.jiraSearchUsers, input),
       listComments: (input) => executionRequest(WS_METHODS.jiraListComments, input),

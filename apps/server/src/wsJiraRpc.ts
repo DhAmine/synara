@@ -21,6 +21,7 @@ import {
   type JiraEditIssueInput,
   type JiraIssueInput,
   type JiraLinkThreadInput,
+  type JiraIconInput,
   type JiraProjectInput,
   type JiraUpdateCommentInput,
   type JiraUserSearchInput,
@@ -136,6 +137,8 @@ export function makeJiraRpcHandlers({
         () => jira.listIssueTypes(input),
         "Failed to load the project's issue types",
       ),
+    [WS_METHODS.jiraGetIcon]: (input: JiraIconInput) =>
+      run(Effect.void, () => jira.getIcon(input), "Failed to load a Jira icon"),
     [WS_METHODS.jiraCreateIssue]: (input: JiraCreateIssueInput) =>
       run(Effect.void, () => jira.createIssue(input), "Failed to create the issue"),
     [WS_METHODS.jiraSearchUsers]: (input: JiraUserSearchInput) =>

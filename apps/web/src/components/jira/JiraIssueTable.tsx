@@ -19,7 +19,12 @@ import { useTranslation } from "~/i18n";
 import { formatRelativeTime } from "~/lib/relativeTime";
 import { cn } from "~/lib/utils";
 import { SIDEBAR_ROW_HOVER_CLASS_NAME } from "~/sidebarRowStyles";
-import { JiraPriorityLabel, JiraStatusPill, JiraUserAvatar } from "./JiraIssueBits";
+import {
+  JiraIssueTypeIcon,
+  JiraPriorityLabel,
+  JiraStatusPill,
+  JiraUserAvatar,
+} from "./JiraIssueBits";
 
 /**
  * Column tracks per width: the narrow table keeps Key, Issue, Status; medium adds Updated;
@@ -28,9 +33,9 @@ import { JiraPriorityLabel, JiraStatusPill, JiraUserAvatar } from "./JiraIssueBi
  */
 const GRID_CLASS_NAME = cn(
   "grid items-center gap-x-4 px-6",
-  "grid-cols-[5.5rem_minmax(0,1fr)_minmax(6rem,9rem)]",
-  "@xl:grid-cols-[5.5rem_minmax(0,1fr)_minmax(6rem,9rem)_5.5rem]",
-  "@4xl:grid-cols-[5.5rem_minmax(0,1fr)_minmax(6rem,9rem)_7rem_minmax(8rem,11rem)_5.5rem]",
+  "grid-cols-[7rem_minmax(0,1fr)_minmax(6rem,9rem)]",
+  "@xl:grid-cols-[7rem_minmax(0,1fr)_minmax(6rem,9rem)_5.5rem]",
+  "@4xl:grid-cols-[7rem_minmax(0,1fr)_minmax(6rem,9rem)_7rem_minmax(8rem,11rem)_5.5rem]",
 );
 const MEDIUM_ONLY = "hidden @xl:block";
 const WIDE_ONLY = "hidden @4xl:flex";
@@ -76,9 +81,14 @@ function JiraIssueTableRow({
     >
       <span
         role="cell"
-        className={cn(PR_FINE_TEXT_CLASS_NAME, PR_QUIET_INK_CLASS_NAME, "truncate tabular-nums")}
+        className={cn(
+          PR_FINE_TEXT_CLASS_NAME,
+          PR_QUIET_INK_CLASS_NAME,
+          "flex min-w-0 items-center gap-1.5 tabular-nums",
+        )}
       >
-        {issue.key}
+        <JiraIssueTypeIcon name={issue.issueTypeName} iconUrl={issue.issueTypeIconUrl} />
+        <span className="truncate">{issue.key}</span>
       </span>
       <span
         role="cell"
@@ -94,7 +104,11 @@ function JiraIssueTableRow({
         className={cn(WIDE_ONLY, PR_FINE_TEXT_CLASS_NAME, "min-w-0 items-center text-foreground")}
       >
         {issue.priorityName ? (
-          <JiraPriorityLabel name={issue.priorityName} className="min-w-0" />
+          <JiraPriorityLabel
+            name={issue.priorityName}
+            iconUrl={issue.priorityIconUrl}
+            className="min-w-0"
+          />
         ) : (
           <span className={PR_QUIET_INK_CLASS_NAME}>None</span>
         )}

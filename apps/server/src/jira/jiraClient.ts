@@ -202,6 +202,8 @@ function issueSummaryFrom(siteUrl: string, raw: unknown): JiraIssueSummary | nul
     statusCategory: statusCategoryOf(status?.statusCategory),
     priorityName: asString(asRecord(fields.priority)?.name),
     issueTypeName: asString(asRecord(fields.issuetype)?.name),
+    issueTypeIconUrl: asString(asRecord(fields.issuetype)?.iconUrl),
+    priorityIconUrl: asString(asRecord(fields.priority)?.iconUrl),
     assigneeName: displayName(fields.assignee),
     assignee: jiraUserFrom(fields.assignee),
     projectKey: asString(asRecord(fields.project)?.key),
@@ -364,6 +366,32 @@ export interface JiraClient {
     myAccountId: string | null,
   ) => Effect.Effect<JiraComment, JiraError>;
   readonly deleteComment: (issueKey: string, commentId: string) => Effect.Effect<void, JiraError>;
+  /** An icon Jira links to (type, priority) as a `data:` URL; only URLs on the site itself. */
+  readonly fetchIcon: (url: string) => Effect.Effect<string, JiraError>;
+}
+
+const ICON_MAX_BYTES = 256 * 1024;
+const ICON_CONTENT_TYPES = new Set([
+  "image/svg+xml",
+  "image/png",
+  "image/gif",
+  "image/jpeg",
+  "image/webp",
+]);
+
+/**
+ * The icon URL when it is on the configured Jira site, so the login is never sent anywhere
+ * else; `null` for any other host, scheme or a malformed URL.
+ */
+export function jiraIconUrlOnSite(siteUrl: string, iconUrl: string): URL | null {
+  try {
+    const site = new URL(siteUrl);
+    const url = new URL(iconUrl, site);
+    if (url.protocol !== "https:" && url.protocol !== site.protocol) return null;
+    return url.origin === site.origin ? url : null;
+  } catch {
+    return null;
+  }
 }
 
 interface JiraResponse {
@@ -727,6 +755,52 @@ export function makeJiraClient(
       }),
     );
 
+  const fetchIcon: JiraClient["fetchIcon"] = (iconUrl) => {
+    const url = jiraIconUrlOnSite(credentials.siteUrl, iconUrl);
+    if (!url) {
+      return Effect.fail(
+        new JiraError({ reason: "request", message: "The icon is not on the Jira site." }),
+      );
+    }
+    return Effect.tryPromise({
+      try: async () => {
+        const response = await fetchImpl(url.href, {
+          method: "GET",
+          headers: { Accept: "image/*", Authorization: authorization },
+          redirect: "error",
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (!response.ok) return { status: response.status, dataUrl: null };
+        const contentType = (response.headers.get("content-type") ?? "")
+          .split(";")[0]
+          ?.trim()
+          .toLowerCase();
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (
+          !contentType ||
+          !ICON_CONTENT_TYPES.has(contentType) ||
+          bytes.byteLength > ICON_MAX_BYTES
+        ) {
+          return { status: 415, dataUrl: null };
+        }
+        return {
+          status: response.status,
+          dataUrl: `data:${contentType};base64,${Buffer.from(bytes).toString("base64")}`,
+        };
+      },
+      catch: () =>
+        new JiraError({ reason: "network", message: `Could not load an icon from ${siteHost}.` }),
+    }).pipe(
+      Effect.flatMap(({ status, dataUrl }) =>
+        dataUrl
+          ? Effect.succeed(dataUrl)
+          : Effect.fail(
+              new JiraError({ reason: "request", status, message: "Jira did not return an icon." }),
+            ),
+      ),
+    );
+  };
+
   return {
     myself,
     listProjects,
@@ -747,5 +821,6 @@ export function makeJiraClient(
     addComment,
     updateComment,
     deleteComment,
+    fetchIcon,
   };
 }

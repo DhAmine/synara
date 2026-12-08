@@ -11,6 +11,7 @@ import {
   JIRA_DEFAULT_JQL_BOUND,
   JiraError,
   type JiraFetch,
+  jiraIconUrlOnSite,
   makeJiraClient,
   normalizeJiraSiteUrl,
 } from "./jiraClient";
@@ -235,6 +236,8 @@ describe("makeJiraClient", () => {
         statusCategory: "indeterminate",
         priorityName: "High",
         issueTypeName: "Bug",
+        issueTypeIconUrl: null,
+        priorityIconUrl: null,
         assigneeName: "Sam",
         assignee: {
           accountId: "acc-sam",
@@ -721,5 +724,46 @@ describe("makeJiraClient edits", () => {
     expect(detail.descriptionDisplayMarkdown).toBe("See table");
     expect(detail.descriptionHasRichContent).toBe(true);
     expect(detail.descriptionFingerprint).toBe(adfFingerprint(description));
+  });
+});
+
+describe("jira icons", () => {
+  it("accepts only URLs on the configured site", () => {
+    const site = CREDENTIALS.siteUrl;
+    expect(jiraIconUrlOnSite(site, `${site}/images/icons/priorities/high.svg`)?.href).toBe(
+      `${site}/images/icons/priorities/high.svg`,
+    );
+    expect(
+      jiraIconUrlOnSite(site, "/rest/api/2/universal_avatar/view/type/issuetype/avatar/1")?.origin,
+    ).toBe(site);
+    expect(jiraIconUrlOnSite(site, "https://evil.example/icon.svg")).toBeNull();
+    expect(jiraIconUrlOnSite(site, "http://acme.atlassian.net/icon.svg")).toBeNull();
+    expect(jiraIconUrlOnSite(site, "javascript:alert(1)")).toBeNull();
+  });
+
+  it("loads an icon with the login and returns it as a data URL", async () => {
+    const fetch = fakeFetch(
+      () =>
+        new Response("<svg xmlns='http://www.w3.org/2000/svg'/>", {
+          status: 200,
+          headers: { "Content-Type": "image/svg+xml; charset=utf-8" },
+        }),
+    );
+    const client = makeJiraClient(CREDENTIALS, { fetch });
+    const dataUrl = await Effect.runPromise(
+      client.fetchIcon(`${CREDENTIALS.siteUrl}/images/icons/issuetypes/story.svg`),
+    );
+    expect(dataUrl.startsWith("data:image/svg+xml;base64,")).toBe(true);
+    expect(new Headers(fetch.calls[0]?.init.headers).get("authorization")).toMatch(/^Basic /u);
+  });
+
+  it("never sends the login to another host and refuses non-images", async () => {
+    const fetch = fakeFetch(
+      () => new Response("<html/>", { status: 200, headers: { "Content-Type": "text/html" } }),
+    );
+    const client = makeJiraClient(CREDENTIALS, { fetch });
+    await failureOf(client.fetchIcon("https://evil.example/icon.svg"));
+    expect(fetch.calls).toHaveLength(0);
+    await failureOf(client.fetchIcon(`${CREDENTIALS.siteUrl}/icon.svg`));
   });
 });

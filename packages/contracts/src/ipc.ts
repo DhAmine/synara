@@ -300,6 +300,8 @@ import type {
   JiraCreateIssueInput,
   JiraUserSearchInput,
   JiraEditIssueInput,
+  JiraIcon,
+  JiraIconInput,
   JiraIssueType,
   JiraProjectInput,
   JiraProjectStatus,
@@ -1521,6 +1523,7 @@ export interface NativeApi {
     assignIssue: (input: JiraAssignIssueInput) => Promise<JiraIssueDetail>;
     editIssue: (input: JiraEditIssueInput) => Promise<JiraIssueDetail>;
     listIssueTypes: (input: JiraProjectInput) => Promise<ReadonlyArray<JiraIssueType>>;
+    getIcon: (input: JiraIconInput) => Promise<JiraIcon>;
     createIssue: (input: JiraCreateIssueInput) => Promise<JiraIssueDetail>;
     searchUsers: (input: JiraUserSearchInput) => Promise<ReadonlyArray<JiraUser>>;
     listComments: (input: JiraCommentsInput) => Promise<JiraCommentsPage>;

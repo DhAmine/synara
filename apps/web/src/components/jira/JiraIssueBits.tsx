@@ -1,11 +1,12 @@
 // FILE: JiraIssueBits.tsx
 // Purpose: The small Jira pieces every Jira surface shares: the status pill (the code review
 //          header's state pill shape and tint, in the status category's color), the priority
-//          glyph with its name, the user avatar, and the Jira mark.
+//          glyph with its name, the issue type icon (Jira's own icons), the user avatar, and the Jira mark.
 // Layer: Jira presentation
-// Exports: JiraStatusPill, JiraPriorityLabel, JiraMark, JiraUserAvatar
+// Exports: JiraStatusPill, JiraPriorityLabel, JiraIssueTypeIcon, JiraMark, JiraUserAvatar
 
 import type { JiraStatusCategory, JiraUser, PullRequestActor } from "@synara/contracts";
+import { useQuery } from "@tanstack/react-query";
 
 import { PullRequestAvatar } from "~/components/pullRequest/PullRequestAvatar";
 import {
@@ -17,9 +18,11 @@ import {
   ArrowUpIcon,
   ChevronDownIcon,
   ChevronUpIcon,
+  LayersIcon,
   MinusIcon,
   UserIcon,
 } from "~/lib/icons";
+import { jiraIconQueryOptions } from "~/lib/jiraReactQuery";
 import { cn } from "~/lib/utils";
 import { jiraPriorityRank, jiraStatusToneClassName } from "./jira.logic";
 
@@ -142,26 +145,69 @@ const PRIORITY_GLYPHS = {
 /** The priority's glyph (Jira's default scale) and its name; custom priorities show the name. */
 export function JiraPriorityLabel({
   name,
+  iconUrl,
   showName = true,
   className,
 }: {
   name: string | null;
+  /** Jira's own priority icon; the built-in glyph shows until it loads, or without one. */
+  iconUrl?: string | null | undefined;
   showName?: boolean;
   className?: string;
 }) {
+  const dataUrl = useJiraIconDataUrl(iconUrl);
   if (!name) return null;
   const rank = jiraPriorityRank(name);
   const glyph = rank ? PRIORITY_GLYPHS[rank as keyof typeof PRIORITY_GLYPHS] : null;
+  const hasIcon = dataUrl !== null || glyph !== null;
   return (
-    <span className={cn("flex min-w-0 items-center gap-1", className)} title={`Priority: ${name}`}>
-      {glyph ? (
+    <span
+      className={cn("flex min-w-0 items-center gap-1.5", className)}
+      title={`Priority: ${name}`}
+    >
+      {dataUrl ? (
+        <img src={dataUrl} alt="" aria-hidden width={16} height={16} className="size-4 shrink-0" />
+      ) : glyph ? (
         <glyph.Icon aria-hidden className={cn("size-3.5 shrink-0", glyph.className)} />
       ) : null}
-      {showName || !glyph ? (
+      {showName || !hasIcon ? (
         <span className="truncate">{name}</span>
       ) : (
         <span className="sr-only">{name}</span>
       )}
+    </span>
+  );
+}
+
+/** A Jira icon loaded through the server (Jira's icon URLs need the login), as an image. */
+function useJiraIconDataUrl(url: string | null | undefined): string | null {
+  const iconQuery = useQuery(jiraIconQueryOptions(url));
+  return iconQuery.data?.dataUrl ?? null;
+}
+
+/**
+ * The issue type with Jira's own icon (Story, Bug, Task, Epic…); the name is its tooltip.
+ * Until the icon loads, or when Jira has none, a muted layers glyph holds its place.
+ */
+export function JiraIssueTypeIcon({
+  name,
+  iconUrl,
+  className,
+}: {
+  name: string | null;
+  iconUrl?: string | null | undefined;
+  className?: string;
+}) {
+  const dataUrl = useJiraIconDataUrl(iconUrl);
+  if (!name) return null;
+  return (
+    <span title={name} className={cn("inline-flex size-4 shrink-0", className)}>
+      {dataUrl ? (
+        <img src={dataUrl} alt="" aria-hidden width={16} height={16} className="size-4" />
+      ) : (
+        <LayersIcon aria-hidden className="size-4 text-muted-foreground" />
+      )}
+      <span className="sr-only">{name}</span>
     </span>
   );
 }

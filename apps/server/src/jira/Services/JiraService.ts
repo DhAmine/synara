@@ -10,6 +10,8 @@ import type {
   JiraCreateIssueInput,
   JiraEditIssueInput,
   JiraIssueType,
+  JiraIcon,
+  JiraIconInput,
   JiraProjectInput,
   JiraIssueDetail,
   JiraProjectStatus,
@@ -73,6 +75,8 @@ export interface JiraServiceShape {
   readonly listIssueTypes: (
     input: JiraProjectInput,
   ) => Effect.Effect<ReadonlyArray<JiraIssueType>, JiraError>;
+  /** A type or priority icon on the Jira site, loaded with the login, as a `data:` URL. */
+  readonly getIcon: (input: JiraIconInput) => Effect.Effect<JiraIcon, JiraError>;
   /**
    * Creates the issue (the markdown description converted to ADF, the assignee and reporter
    * as given), then returns it as Jira now has it.

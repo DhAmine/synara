@@ -1,50 +1,42 @@
 // FILE: JiraIssueDetailPanel.tsx
 // Purpose: The Jira panel's detail pane, in the code review detail's page shell: a top bar
-//          (copy link, open in Jira, Start thread with a project picker), a header whose
-//          status pill opens the issue's transitions and whose title edits in place, the
-//          description (rendered markdown, edited as markdown), the comments, and an info
-//          column (assignee picker, reporter, priority, type, project, dates). Description
-//          and info sit on the Jira page's tinted surface, like the comments and board lanes.
+//          (copy link, open in Jira, Start thread with a project picker), then one column
+//          like Jira's issue view: the type icon and copiable key, the title (edits in
+//          place), a row of the fields people act on (status with its transitions, assignee
+//          picker, priority, reporter), the description, the comments, and the dates.
 // Layer: Jira presentation
 // Exports: JiraIssueDetailPanel, JiraStatusMenuItems
 
 import type { JiraIssueDetail, JiraTransition, ProjectId } from "@synara/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { ComposerPickerMenuPopup } from "~/components/chat/ComposerPickerMenuPopup";
 import { MENU_ICON_CLASS_NAME } from "~/components/chat/composerPickerStyles";
 import { TOP_BAR_NARROW_LABEL_CLASS_NAME } from "~/components/pullRequest/GitHubItemAgentActions";
-import { InfoSection } from "~/components/pullRequest/GitHubItemInfo";
-import {
-  GitHubItemDetailPage,
-  GitHubItemPageBody,
-} from "~/components/pullRequest/GitHubItemPageLayout";
+import { GitHubItemDetailPage } from "~/components/pullRequest/GitHubItemPageLayout";
 import { copyPullRequestLink } from "~/components/pullRequest/PullRequestConfirmActionDialog";
 import { PullRequestMarkdown } from "~/components/pullRequest/PullRequestMarkdown";
-import { PullRequestMetaLine } from "~/components/pullRequest/PullRequestMetaLine";
-import { PR_META_TEXT_CLASS_NAME } from "~/components/pullRequest/pullRequestText";
+import {
+  PR_FINE_TEXT_CLASS_NAME,
+  PR_META_TEXT_CLASS_NAME,
+} from "~/components/pullRequest/pullRequestText";
 import { PullRequestWarningNote } from "~/components/pullRequest/PullRequestWarningNote";
 import { ProjectMenuPicker, type ProjectMenuPickerOption } from "~/components/ProjectMenuPicker";
 import { Button } from "~/components/ui/button";
 import { IconButton } from "~/components/ui/icon-button";
 import { Menu, MenuItem, MenuTrigger } from "~/components/ui/menu";
 import { toastManager } from "~/components/ui/toast";
+import { copyTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { useTranslation } from "~/i18n";
 import {
   BotIcon,
-  CalendarIcon,
   ChevronDownIcon,
-  ClockIcon,
+  CopyIcon,
   ExternalLinkIcon,
-  FlagIcon,
-  FoldersIcon,
-  LayersIcon,
   LinkIcon,
   LoaderIcon,
   PencilIcon,
-  UserIcon,
-  UsersIcon,
 } from "~/lib/icons";
 import {
   jiraErrorDescription,
@@ -53,13 +45,13 @@ import {
   jiraTransitionsQueryOptions,
 } from "~/lib/jiraReactQuery";
 import { openExternalLink } from "~/lib/linkChips";
-import { formatRelativeTimeAgo } from "~/lib/relativeTime";
 import { cn } from "~/lib/utils";
 import { ensureNativeApi } from "~/nativeApi";
 import { JiraAssigneePicker } from "./JiraAssigneePicker";
 import { JiraComments } from "./JiraComments";
 import {
   JIRA_SURFACE_CLASS_NAME,
+  JiraIssueTypeIcon,
   JiraPriorityLabel,
   JiraUserAvatar,
   jiraStatusPillClassName,
@@ -171,7 +163,7 @@ function JiraIssueTitle({ issue }: { issue: JiraIssueDetail }) {
 
   if (draft === null) {
     return (
-      <div className="group/title mt-3 flex min-w-0 items-start gap-1">
+      <div className="group/title mt-2 flex min-w-0 items-start gap-1">
         <h1
           className={cn(TITLE_CLASS_NAME, "m-0 min-w-0 cursor-text break-words")}
           onClick={() => setDraft(issue.summary)}
@@ -192,7 +184,7 @@ function JiraIssueTitle({ issue }: { issue: JiraIssueDetail }) {
     );
   }
   return (
-    <div className="mt-3 flex flex-col gap-1.5">
+    <div className="mt-2 flex flex-col gap-1.5">
       <input
         aria-label="Issue title"
         value={draft}
@@ -310,87 +302,111 @@ function JiraIssueDescription({ issue }: { issue: JiraIssueDetail }) {
   );
 }
 
-function JiraIssueHeader({ issue }: { issue: JiraIssueDetail }) {
-  const { t, formatLocale } = useTranslation();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const transitionMutation = useJiraTransitionMutation();
+/** The issue's type icon and key; clicking the key copies it ("PROJ-123"). */
+function JiraIssueKeyCopyButton({
+  issueKey,
+  issueTypeName,
+  issueTypeIconUrl,
+}: {
+  issueKey: string;
+  issueTypeName: string | null;
+  issueTypeIconUrl: string | null | undefined;
+}) {
+  const copy = () =>
+    void copyTextToClipboard(issueKey)
+      .then(() => toastManager.add({ type: "success", title: `Copied ${issueKey}` }))
+      .catch((error: unknown) =>
+        toastManager.add({
+          type: "error",
+          title: "Could not copy the key",
+          ...(error instanceof Error ? { description: error.message } : {}),
+        }),
+      );
   return (
-    <header className="shrink-0 pb-4">
-      <div className="flex min-w-0 items-center gap-2">
-        <Menu open={menuOpen} onOpenChange={setMenuOpen}>
-          <MenuTrigger
-            aria-label={`Status ${issue.statusName}. Change status`}
-            disabled={transitionMutation.isPending}
-            className={cn(
-              jiraStatusPillClassName(issue.statusCategory, "md"),
-              "cursor-pointer gap-1.5 pr-1.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-            )}
-          >
-            <span className="truncate">{issue.statusName}</span>
-            {transitionMutation.isPending ? (
-              <LoaderIcon aria-hidden className="size-3 animate-spin" />
-            ) : (
-              <ChevronDownIcon aria-hidden className="size-3" />
-            )}
-          </MenuTrigger>
-          <ComposerPickerMenuPopup align="start" side="bottom" className="w-56 min-w-56">
-            <JiraStatusMenuItems
-              issueKey={issue.key}
-              open={menuOpen}
-              onTransition={(transition) =>
-                transitionMutation.mutate({ issueKey: issue.key, transitionId: transition.id })
-              }
-            />
-          </ComposerPickerMenuPopup>
-        </Menu>
-        <span
-          className={cn(PR_META_TEXT_CLASS_NAME, "min-w-0 truncate text-muted-foreground")}
-          title={issue.key}
-        >
-          {issue.key}
-        </span>
-      </div>
-      <JiraIssueTitle issue={issue} />
-      <PullRequestMetaLine
-        className={cn(PR_META_TEXT_CLASS_NAME, "mt-3 flex-wrap text-muted-foreground")}
+    <span className="flex min-w-0 items-center gap-1.5">
+      <JiraIssueTypeIcon name={issueTypeName} iconUrl={issueTypeIconUrl} />
+      <button
+        type="button"
+        aria-label={`Copy ${issueKey}`}
+        title="Copy key"
+        onClick={copy}
+        className={cn(
+          PR_META_TEXT_CLASS_NAME,
+          "group/key -mx-1 flex min-w-0 cursor-pointer items-center gap-1 rounded-md px-1 text-muted-foreground tabular-nums transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+        )}
       >
-        {issue.reporterName ? (
-          <span className="font-medium text-foreground">{issue.reporterName}</span>
-        ) : null}
-        {issue.createdAt ? (
-          <span title={new Date(issue.createdAt).toLocaleString(formatLocale)}>
-            {formatRelativeTimeAgo(issue.createdAt, undefined, formatLocale, t)}
-          </span>
-        ) : null}
-        {issue.issueTypeName ? <span>{issue.issueTypeName}</span> : null}
-      </PullRequestMetaLine>
-    </header>
+        <span className="truncate">{issueKey}</span>
+        <CopyIcon
+          aria-hidden
+          className="size-3 shrink-0 opacity-0 group-hover/key:opacity-100 group-focus-visible/key:opacity-100"
+        />
+      </button>
+    </span>
   );
 }
 
-function JiraIssueInfo({
+/** The status pill; it opens the issue's transitions. */
+function JiraIssueStatusControl({ issue }: { issue: JiraIssueDetail }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const transitionMutation = useJiraTransitionMutation();
+  return (
+    <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+      <MenuTrigger
+        aria-label={`Status ${issue.statusName}. Change status`}
+        disabled={transitionMutation.isPending}
+        className={cn(
+          jiraStatusPillClassName(issue.statusCategory, "md"),
+          "max-w-full cursor-pointer gap-1.5 pr-1.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+        )}
+      >
+        <span className="truncate">{issue.statusName}</span>
+        {transitionMutation.isPending ? (
+          <LoaderIcon aria-hidden className="size-3 shrink-0 animate-spin" />
+        ) : (
+          <ChevronDownIcon aria-hidden className="size-3 shrink-0" />
+        )}
+      </MenuTrigger>
+      <ComposerPickerMenuPopup align="start" side="bottom" className="w-56 min-w-56">
+        <JiraStatusMenuItems
+          issueKey={issue.key}
+          open={menuOpen}
+          onTransition={(transition) =>
+            transitionMutation.mutate({ issueKey: issue.key, transitionId: transition.id })
+          }
+        />
+      </ComposerPickerMenuPopup>
+    </Menu>
+  );
+}
+
+/** One labeled cell of the property strip under the title. */
+function JiraIssueField({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div
+      className="flex min-w-0 max-w-full shrink-0 flex-col gap-1.5"
+      role="group"
+      aria-label={label}
+    >
+      <span className={cn(PR_FINE_TEXT_CLASS_NAME, "text-muted-foreground")}>{label}</span>
+      <div className={cn(PR_META_TEXT_CLASS_NAME, "flex h-6 min-w-0 items-center")}>{children}</div>
+    </div>
+  );
+}
+
+/** Status, assignee, priority and reporter, the fields people act on, in one row. */
+function JiraIssueFields({
   issue,
-  variant,
   assigneePicker,
 }: {
   issue: JiraIssueDetail;
-  variant: "column" | "rows";
   assigneePicker: { openRequested: boolean; onClosed: () => void };
 }) {
-  const { formatLocale } = useTranslation();
-  const dateLabel = (iso: string | null) =>
-    iso
-      ? new Date(iso).toLocaleString(formatLocale, { dateStyle: "medium", timeStyle: "short" })
-      : "—";
   return (
-    <div
-      className={cn(
-        JIRA_SURFACE_CLASS_NAME,
-        variant === "column" ? "flex flex-col gap-5 px-4 py-4" : "flex flex-col px-4 py-2",
-      )}
-      data-info-variant={variant}
-    >
-      <InfoSection variant={variant} label="Assignee" icon={<UsersIcon className="size-4" />}>
+    <div className="flex flex-wrap gap-x-10 gap-y-4">
+      <JiraIssueField label="Status">
+        <JiraIssueStatusControl issue={issue} />
+      </JiraIssueField>
+      <JiraIssueField label="Assignee">
         <JiraAssigneePicker
           issueKey={issue.key}
           assignee={issue.assignee}
@@ -400,7 +416,7 @@ function JiraIssueInfo({
             <button
               type="button"
               aria-label={`Assignee: ${issue.assignee?.displayName ?? "Unassigned"}. Change assignee`}
-              className="-mx-1 flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              className="-mx-1 flex h-6 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-md px-1 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             />
           }
         >
@@ -412,32 +428,65 @@ function JiraIssueInfo({
           </span>
           <ChevronDownIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
         </JiraAssigneePicker>
-      </InfoSection>
-      <InfoSection variant={variant} label="Reporter" icon={<UserIcon className="size-4" />}>
-        <span className={issue.reporterName ? undefined : "text-muted-foreground"}>
-          {issue.reporterName ?? "None"}
-        </span>
-      </InfoSection>
-      <InfoSection variant={variant} label="Priority" icon={<FlagIcon className="size-4" />}>
+      </JiraIssueField>
+      <JiraIssueField label="Priority">
         {issue.priorityName ? (
-          <JiraPriorityLabel name={issue.priorityName} />
+          <JiraPriorityLabel name={issue.priorityName} iconUrl={issue.priorityIconUrl} />
         ) : (
           <span className="text-muted-foreground">None</span>
         )}
-      </InfoSection>
-      <InfoSection variant={variant} label="Type" icon={<LayersIcon className="size-4" />}>
-        <span>{issue.issueTypeName ?? "—"}</span>
-      </InfoSection>
-      <InfoSection variant={variant} label="Project" icon={<FoldersIcon className="size-4" />}>
-        <span>{issue.projectKey ?? "—"}</span>
-      </InfoSection>
-      <InfoSection variant={variant} label="Created" icon={<CalendarIcon className="size-4" />}>
-        <span>{dateLabel(issue.createdAt)}</span>
-      </InfoSection>
-      <InfoSection variant={variant} label="Updated" icon={<ClockIcon className="size-4" />}>
-        <span>{dateLabel(issue.updatedAt)}</span>
-      </InfoSection>
+      </JiraIssueField>
+      <JiraIssueField label="Reporter">
+        <span
+          className={cn(
+            "min-w-0 truncate",
+            issue.reporterName ? undefined : "text-muted-foreground",
+          )}
+        >
+          {issue.reporterName ?? "None"}
+        </span>
+      </JiraIssueField>
     </div>
+  );
+}
+
+/** Type and key, the title, then the fields. */
+function JiraIssueHeader({
+  issue,
+  assigneePicker,
+}: {
+  issue: JiraIssueDetail;
+  assigneePicker: { openRequested: boolean; onClosed: () => void };
+}) {
+  return (
+    <header className="flex flex-col gap-6">
+      <div className="flex flex-col">
+        <JiraIssueKeyCopyButton
+          issueKey={issue.key}
+          issueTypeName={issue.issueTypeName}
+          issueTypeIconUrl={issue.issueTypeIconUrl}
+        />
+        <JiraIssueTitle issue={issue} />
+      </div>
+      <JiraIssueFields issue={issue} assigneePicker={assigneePicker} />
+    </header>
+  );
+}
+
+/** When the issue was created and last changed, as one quiet line under the comments. */
+function JiraIssueDates({ issue }: { issue: JiraIssueDetail }) {
+  const { formatLocale } = useTranslation();
+  const format = (iso: string) =>
+    new Date(iso).toLocaleString(formatLocale, { dateStyle: "medium", timeStyle: "short" });
+  const parts = [
+    issue.createdAt ? `Created ${format(issue.createdAt)}` : null,
+    issue.updatedAt ? `Updated ${format(issue.updatedAt)}` : null,
+  ].filter((part): part is string => part !== null);
+  if (parts.length === 0) return null;
+  return (
+    <p className={cn(PR_FINE_TEXT_CLASS_NAME, "m-0 text-muted-foreground tabular-nums")}>
+      {parts.join(" · ")}
+    </p>
   );
 }
 
@@ -524,11 +573,7 @@ export function JiraIssueDetailPanel({
   return (
     <GitHubItemDetailPage
       onBack={onBack}
-      tabs={
-        <span className={cn(PR_META_TEXT_CLASS_NAME, "px-2 text-muted-foreground")}>
-          {issueKey}
-        </span>
-      }
+      tabs={null}
       actions={
         issue ? (
           <>
@@ -582,24 +627,20 @@ export function JiraIssueDetailPanel({
           onOpenSettings={onOpenSettings}
         />
       ) : issue ? (
-        <GitHubItemPageBody
-          header={<JiraIssueHeader issue={issue} />}
-          info={(variant) => (
-            <JiraIssueInfo
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto flex w-full max-w-[48rem] flex-col gap-8 px-6 pt-2 pb-16">
+            <JiraIssueHeader
               issue={issue}
-              variant={variant}
               assigneePicker={{
                 openRequested: openAssigneePicker,
                 onClosed: () => onAssigneePickerClosed?.(),
               }}
             />
-          )}
-        >
-          <div className="flex flex-col gap-8">
             <JiraIssueDescription issue={issue} />
             <JiraComments issueKey={issue.key} />
+            <JiraIssueDates issue={issue} />
           </div>
-        </GitHubItemPageBody>
+        </div>
       ) : null}
     </GitHubItemDetailPage>
   );

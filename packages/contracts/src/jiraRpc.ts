@@ -14,6 +14,8 @@ import {
   JiraDeleteCommentResult,
   JiraCreateIssueInput,
   JiraEditIssueInput,
+  JiraIcon,
+  JiraIconInput,
   JiraIssueDetail,
   JiraIssueInput,
   JiraIssueType,
@@ -148,6 +150,12 @@ export const WsJiraListIssueTypesRpc = Rpc.make(WS_METHODS.jiraListIssueTypes, {
   error: WsRpcError,
 });
 
+export const WsJiraGetIconRpc = Rpc.make(WS_METHODS.jiraGetIcon, {
+  payload: JiraIconInput,
+  success: JiraIcon,
+  error: WsRpcError,
+});
+
 export const WsJiraCreateIssueRpc = Rpc.make(WS_METHODS.jiraCreateIssue, {
   payload: JiraCreateIssueInput,
   success: JiraIssueDetail,
@@ -203,6 +211,7 @@ export const WsJiraRpcGroup = RpcGroup.make(
   WsJiraAssignIssueRpc,
   WsJiraEditIssueRpc,
   WsJiraListIssueTypesRpc,
+  WsJiraGetIconRpc,
   WsJiraCreateIssueRpc,
   WsJiraSearchUsersRpc,
   WsJiraListCommentsRpc,

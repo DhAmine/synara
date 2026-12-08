@@ -3,7 +3,12 @@
 // Layer: Web utility tests
 // Exports: Vitest suites for providerUpdates.ts
 
-import type { ProviderKind, ServerProviderStatus, ServerSettings } from "@synara/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  type ProviderKind,
+  type ServerProviderStatus,
+  type ServerSettings,
+} from "@synara/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -71,6 +76,7 @@ function serverSettings(overrides: Partial<ServerSettings["providers"]> = {}): S
     gitAttributionEnabled: true,
     defaultBareMode: false,
     textGenerationModelSelection: { provider: "codex", model: "gpt-5.4-mini" },
+    textGenerationEndpoint: DEFAULT_SERVER_SETTINGS.textGenerationEndpoint,
     providers: {
       codex: {
         ...provider,

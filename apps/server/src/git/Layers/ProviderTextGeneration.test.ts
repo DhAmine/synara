@@ -1,5 +1,8 @@
+import * as Http from "node:http";
+import type { AddressInfo } from "node:net";
+
 import { Effect, Layer } from "effect";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ClaudeTextGeneration,
@@ -137,7 +140,7 @@ function makeProviderTextGenerationTestLayer(
     Layer.provide(Layer.succeed(CursorTextGeneration, cursor.service)),
     Layer.provide(Layer.succeed(DroidTextGeneration, droid.service)),
     Layer.provide(Layer.succeed(OpenCodeTextGeneration, opencode.service)),
-    Layer.provide(ServerSettingsService.layerTest(settingsOverrides)),
+    Layer.provideMerge(ServerSettingsService.layerTest(settingsOverrides)),
     Layer.provide(Layer.succeed(GitCore, { listRecentCommits } as unknown as GitCoreShape)),
     Layer.provide(
       Layer.succeed(GitHubCli, {
@@ -148,6 +151,37 @@ function makeProviderTextGenerationTestLayer(
   );
 
   return { layer, claude, codex, cursor, droid, opencode, listRecentCommits, execute };
+}
+
+const endpointServers = new Set<Http.Server>();
+
+afterEach(async () => {
+  await Promise.all(
+    [...endpointServers].map(
+      (server) => new Promise<void>((resolve) => server.close(() => resolve())),
+    ),
+  );
+  endpointServers.clear();
+});
+
+async function startEndpoint(reply: { readonly status: number; readonly content?: string }) {
+  const requests: Array<{ readonly authorization: string | undefined; readonly body: string }> = [];
+  const server = Http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      requests.push({
+        authorization: req.headers.authorization,
+        body: Buffer.concat(chunks).toString("utf8"),
+      });
+      res.writeHead(reply.status, { "content-type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { content: reply.content ?? "" } }] }));
+    });
+  });
+  endpointServers.add(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const { port } = server.address() as AddressInfo;
+  return { baseUrl: `http://127.0.0.1:${port}/v1`, requests };
 }
 
 describe("ProviderTextGenerationLive", () => {
@@ -641,5 +675,94 @@ describe("ProviderTextGenerationLive", () => {
     ).rejects.toThrow("no supported fallback is enabled");
     expect(cursor.generateComposerPrediction).not.toHaveBeenCalled();
     expect(codex.generateComposerPrediction).not.toHaveBeenCalled();
+  });
+  describe("OpenAI-compatible endpoint", () => {
+    it("generates titles and commits on the endpoint, with writing preferences and the key", async () => {
+      const endpoint = await startEndpoint({
+        status: 200,
+        content: '{"title":"Local title","subject":"Fix settings.","body":"Details"}',
+      });
+      const { layer, codex } = makeProviderTextGenerationTestLayer({
+        textGenerationEndpoint: { enabled: true, baseUrl: endpoint.baseUrl, model: "qwen" },
+        sourceControlWritingStyle: "custom",
+        sourceControlCustomInstructions: "Use the imperative mood.",
+      });
+      const result = await Effect.runPromise(
+        Effect.gen(function* () {
+          const settings = yield* ServerSettingsService;
+          yield* settings.updateSettings({ textGenerationEndpoint: { apiKey: "sk-local" } });
+          const service = yield* TextGeneration;
+          return {
+            title: yield* service.generateThreadTitle({ cwd: "/repo", message: "Fix the CI" }),
+            commit: yield* service.generateCommitMessage(commitInput),
+          };
+        }).pipe(Effect.provide(layer)),
+      );
+      expect(result.title).toEqual({ title: "Local title" });
+      expect(result.commit).toEqual({ subject: "Fix settings", body: "Details" });
+      expect(codex.generateThreadTitle).not.toHaveBeenCalled();
+      expect(codex.generateCommitMessage).not.toHaveBeenCalled();
+      expect(endpoint.requests).toHaveLength(2);
+      expect(endpoint.requests[0]?.authorization).toBe("Bearer sk-local");
+      expect(endpoint.requests[1]?.body).toContain("Use the imperative mood.");
+    });
+
+    it("falls back to the Git writing model when the endpoint fails", async () => {
+      const endpoint = await startEndpoint({ status: 500 });
+      const { layer, codex } = makeProviderTextGenerationTestLayer({
+        textGenerationEndpoint: { enabled: true, baseUrl: endpoint.baseUrl, model: "qwen" },
+      });
+      const result = await Effect.runPromise(
+        Effect.gen(function* () {
+          const service = yield* TextGeneration;
+          return yield* service.generatePrContent(prInput);
+        }).pipe(Effect.provide(layer)),
+      );
+      expect(result).toEqual({ title: "codex pr", body: "" });
+      expect(endpoint.requests).toHaveLength(1);
+      expect(codex.generatePrContent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          writingPreferences: expect.objectContaining({ style: "repository" }),
+        }),
+      );
+    });
+
+    it("is skipped when disabled or without a model", async () => {
+      const endpoint = await startEndpoint({ status: 200, content: '{"title":"Local"}' });
+      for (const textGenerationEndpoint of [
+        { enabled: false, baseUrl: endpoint.baseUrl, model: "qwen" },
+        { enabled: true, baseUrl: endpoint.baseUrl, model: "" },
+      ]) {
+        const { layer, codex } = makeProviderTextGenerationTestLayer({ textGenerationEndpoint });
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const service = yield* TextGeneration;
+            yield* service.generateThreadTitle({ cwd: "/repo", message: "Fix the CI" });
+          }).pipe(Effect.provide(layer)),
+        );
+        expect(codex.generateThreadTitle).toHaveBeenCalledTimes(1);
+      }
+      expect(endpoint.requests).toHaveLength(0);
+    });
+
+    it("never routes composer predictions to the endpoint", async () => {
+      const endpoint = await startEndpoint({ status: 200, content: '{"suggestion":"Local"}' });
+      const { layer, claude } = makeProviderTextGenerationTestLayer({
+        textGenerationEndpoint: { enabled: true, baseUrl: endpoint.baseUrl, model: "qwen" },
+      });
+      const result = await Effect.runPromise(
+        Effect.gen(function* () {
+          const service = yield* TextGeneration;
+          return yield* service.generateComposerPrediction({
+            cwd: "/repo",
+            conversation: "User: hi",
+            modelSelection: { provider: "claudeAgent", model: "claude-sonnet-4" },
+          });
+        }).pipe(Effect.provide(layer)),
+      );
+      expect(result).toEqual({ suggestion: "claude suggestion" });
+      expect(claude.generateComposerPrediction).toHaveBeenCalledTimes(1);
+      expect(endpoint.requests).toHaveLength(0);
+    });
   });
 });

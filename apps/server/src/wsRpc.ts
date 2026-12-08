@@ -231,6 +231,7 @@ import { ProviderAdapterRegistry } from "./provider/Services/ProviderAdapterRegi
 import { ProviderHealth } from "./provider/Services/ProviderHealth";
 import { ProviderService } from "./provider/Services/ProviderService";
 import { consumeCodexResetCreditEffect, listProviderUsage } from "./providerUsage";
+import { testTextGenerationEndpoint } from "./git/openAiCompatibleEndpoint";
 import { getProviderUsageSnapshot } from "./providerUsageSnapshot";
 import { ProfileStatsQuery } from "./profileStats";
 import { RecapStatsQuery } from "./recapStats";
@@ -2769,6 +2770,25 @@ const makeWsRpcHandlersLayer = () =>
           rpcEffect(listProviderUsage(input), "Failed to load provider usage"),
         [WS_METHODS.serverConsumeCodexResetCredit]: (input) =>
           rpcEffect(consumeCodexResetCreditEffect(input), "Failed to use Codex reset"),
+        [WS_METHODS.serverTestTextGenerationEndpoint]: () =>
+          requireWsOwnerSession.pipe(
+            Effect.andThen(
+              rpcEffect(
+                Effect.gen(function* () {
+                  const settings = yield* serverSettings.getSettings;
+                  const apiKey = yield* serverSettings.getTextGenerationEndpointApiKey;
+                  // Always the saved URL and key: a stored key never goes to another origin.
+                  return yield* Effect.promise(() =>
+                    testTextGenerationEndpoint({
+                      settings: settings.textGenerationEndpoint,
+                      apiKey,
+                    }),
+                  );
+                }),
+                "Failed to test the text-generation endpoint",
+              ),
+            ),
+          ),
         [WS_METHODS.serverGetDiagnostics]: () =>
           requireWsOwnerSession.pipe(
             Effect.andThen(

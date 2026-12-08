@@ -511,6 +511,38 @@ export const GENERATED_SETTINGS_SEARCH_ROWS: readonly GeneratedSettingsSearchRow
     description: "settings:addCustomModelSlugsForSupportedProviders",
   },
   {
+    target: "setting-local-model",
+    section: "models",
+    title: "Use a local model for background text",
+    description:
+      "Write thread titles, commit messages and pull request text with an OpenAI-compatible endpoint, such as Ollama or LM Studio. When it fails, the Git writing model is used instead.",
+  },
+  {
+    target: "setting-local-model-url",
+    section: "models",
+    title: "Endpoint URL",
+    description: "The base URL, ending before /chat/completions. HTTPS, or HTTP on localhost.",
+  },
+  {
+    target: "setting-local-model-name",
+    section: "models",
+    title: "Model",
+    description: "The model name the endpoint expects, like qwen2.5-coder:7b.",
+  },
+  {
+    target: "setting-local-model-api-key",
+    section: "models",
+    title: "API key",
+    description:
+      "Optional. Stored in this computer's secret store and sent only to this endpoint's address.",
+  },
+  {
+    target: "setting-local-model-timeout",
+    section: "models",
+    title: "Timeout",
+    description: "Seconds to wait for an answer before using the Git writing model (1–300).",
+  },
+  {
     target: "setting-synara-skills-folder",
     section: "skills",
     title: "settings:skills_synaraSkillsFolder",

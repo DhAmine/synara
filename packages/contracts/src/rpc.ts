@@ -393,6 +393,8 @@ import {
   ServerGetEnvironmentResult,
   ServerConsumeCodexResetCreditInput,
   ServerConsumeCodexResetCreditResult,
+  ServerTestTextGenerationEndpointInput,
+  ServerTestTextGenerationEndpointResult,
   ServerGetProviderUsageSnapshotInput,
   ServerGetProviderUsageSnapshotResult,
   ServerListProviderUsageInput,
@@ -1641,6 +1643,15 @@ export const WsServerListProviderUsageRpc = Rpc.make(WS_METHODS.serverListProvid
   error: WsRpcError,
 });
 
+export const WsServerTestTextGenerationEndpointRpc = Rpc.make(
+  WS_METHODS.serverTestTextGenerationEndpoint,
+  {
+    payload: ServerTestTextGenerationEndpointInput,
+    success: ServerTestTextGenerationEndpointResult,
+    error: WsRpcError,
+  },
+);
+
 export const WsServerConsumeCodexResetCreditRpc = Rpc.make(
   WS_METHODS.serverConsumeCodexResetCredit,
   {
@@ -2379,6 +2390,7 @@ export type WsFeatureRpc =
   | typeof WsServerGetProviderUsageSnapshotRpc
   | typeof WsServerListProviderUsageRpc
   | typeof WsServerConsumeCodexResetCreditRpc
+  | typeof WsServerTestTextGenerationEndpointRpc
   | typeof WsStatsGetProfileStatsRpc
   | typeof WsStatsGetProfileTokenStatsRpc
   | typeof WsStatsGetRecapRpc
@@ -2576,6 +2588,7 @@ const wsApplicationRpcGroup = RpcGroup.make(
   WsServerGetProviderUsageSnapshotRpc,
   WsServerListProviderUsageRpc,
   WsServerConsumeCodexResetCreditRpc,
+  WsServerTestTextGenerationEndpointRpc,
   WsStatsGetProfileStatsRpc,
   WsStatsGetProfileTokenStatsRpc,
   WsStatsGetRecapRpc,

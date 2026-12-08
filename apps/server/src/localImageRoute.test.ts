@@ -222,6 +222,7 @@ function makeServerSettings(getSettings: ServerSettingsShape["getSettings"]): Se
     subscribeChanges: Effect.succeed(Stream.empty),
     streamChanges: Stream.empty,
     streamViews: Stream.empty,
+    getTextGenerationEndpointApiKey: Effect.succeed(null),
   };
 }
 

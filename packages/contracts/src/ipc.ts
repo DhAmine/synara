@@ -389,6 +389,7 @@ import type {
   ServerGetEnvironmentResult,
   ServerConsumeCodexResetCreditInput,
   ServerConsumeCodexResetCreditResult,
+  ServerTestTextGenerationEndpointResult,
   ServerGetProviderUsageSnapshotInput,
   ServerGetProviderUsageSnapshotResult,
   ServerListProviderUsageInput,
@@ -1477,6 +1478,7 @@ export interface NativeApi {
     consumeCodexResetCredit: (
       input: ServerConsumeCodexResetCreditInput,
     ) => Promise<ServerConsumeCodexResetCreditResult>;
+    testTextGenerationEndpoint: () => Promise<ServerTestTextGenerationEndpointResult>;
     getDiagnostics: () => Promise<ServerDiagnosticsResult>;
     readThreadDiagnostics: (
       input: ServerReadThreadDiagnosticsInput,

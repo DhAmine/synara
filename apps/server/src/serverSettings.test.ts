@@ -323,6 +323,69 @@ describe("ServerSettingsService", () => {
     expect(result.persisted).not.toContain("opencode-secret");
   });
 
+  it("keeps the text-generation endpoint key server-only and bound to its origin", async () => {
+    const result = await runWithSettings(
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsService;
+        const { settingsPath } = yield* ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        yield* service.start;
+        const view = yield* service.updateSettingsView({
+          textGenerationEndpoint: {
+            enabled: true,
+            baseUrl: "http://localhost:11434/v1",
+            model: "qwen",
+            apiKey: "endpoint-secret",
+          },
+        });
+        const persisted = yield* fs.readFileString(settingsPath);
+        const storedKey = yield* service.getTextGenerationEndpointApiKey;
+        // Same origin, new path: the key stays.
+        yield* service.updateSettings({
+          textGenerationEndpoint: { baseUrl: "http://localhost:11434/api/v1" },
+        });
+        const keyAfterPathChange = yield* service.getTextGenerationEndpointApiKey;
+        // Another origin without a new key: the key is cleared.
+        const moved = yield* service.updateSettings({
+          textGenerationEndpoint: { baseUrl: "https://gateway.example.com/v1" },
+        });
+        const keyAfterOriginChange = yield* service.getTextGenerationEndpointApiKey;
+        return { view, persisted, storedKey, keyAfterPathChange, moved, keyAfterOriginChange };
+      }),
+    );
+
+    expect(result.view.textGenerationEndpoint).toEqual({
+      enabled: true,
+      baseUrl: "http://localhost:11434/v1",
+      model: "qwen",
+      timeoutMs: 60_000,
+      apiKeyConfigured: true,
+    });
+    expect(JSON.stringify(result.view)).not.toContain("endpoint-secret");
+    expect(JSON.stringify(result.view)).not.toContain('"apiKey"');
+    expect(result.persisted).not.toContain("endpoint-secret");
+    expect(result.storedKey).toBe("endpoint-secret");
+    expect(result.keyAfterPathChange).toBe("endpoint-secret");
+    expect(result.keyAfterOriginChange).toBeNull();
+    expect(result.moved.textGenerationEndpoint.apiKeyConfigured).toBe(false);
+  });
+
+  it("decodes settings with and without the text-generation endpoint block", () => {
+    expect(Schema.decodeUnknownSync(ServerSettingsSchema)({}).textGenerationEndpoint).toEqual(
+      DEFAULT_SERVER_SETTINGS.textGenerationEndpoint,
+    );
+    expect(
+      Schema.decodeUnknownSync(ServerSettingsSchema)({
+        textGenerationEndpoint: { enabled: true, model: "qwen" },
+      }).textGenerationEndpoint,
+    ).toMatchObject({ enabled: true, model: "qwen", baseUrl: "http://localhost:11434/v1" });
+    expect(() =>
+      Schema.decodeUnknownSync(ServerSettingsPatchSchema)({
+        textGenerationEndpoint: { timeoutMs: 10 },
+      }),
+    ).toThrow();
+  });
+
   it.each([
     {
       name: "resolves text generation selection away from disabled providers",

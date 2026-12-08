@@ -99,6 +99,10 @@ export const SETTINGS_ROW_SOURCES: ReadonlyArray<{
     owners: { ModelsSettingsPanel: "models" },
   },
   {
+    file: "src/components/settings/TextGenerationEndpointSettings.tsx",
+    owners: { TextGenerationEndpointForm: "models" },
+  },
+  {
     file: "src/components/settings/SkillsSettingsPanel.tsx",
     owners: { SkillsSettingsPanel: "skills" },
     ignore: ["setting-skill-discovery-failed", "setting-no-skills-found"],

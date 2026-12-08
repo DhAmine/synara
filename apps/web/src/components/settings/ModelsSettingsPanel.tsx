@@ -46,6 +46,7 @@ import {
 } from "./SettingControls";
 import { SettingsRow, SettingsSection, SettingsSelectPopup } from "./SettingsPanelPrimitives";
 import { BooleanSettingRow } from "./BooleanSettingRow";
+import { TextGenerationEndpointSettings } from "./TextGenerationEndpointSettings";
 import { DebouncedSettingTextarea } from "./DebouncedSettingTextInput";
 import { useTranslation } from "~/i18n";
 
@@ -422,6 +423,8 @@ export function ModelsSettingsPanel({
           }
         />
       </SettingsSection>
+
+      <TextGenerationEndpointSettings />
 
       <SettingsSection title="settings:changed_customModels">
         <SettingsRow

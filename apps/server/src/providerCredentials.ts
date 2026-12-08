@@ -8,20 +8,25 @@ import { ServerSecretStoreLive } from "./auth/Layers/ServerSecretStore";
 import { ServerSecretStore, type SecretStoreError } from "./auth/Services/ServerSecretStore";
 
 export type ExternalProviderServer = "opencode";
+// The OpenAI-compatible text-generation endpoint's API key shares the same
+// write-only storage, snapshot and rollback path as provider server passwords.
+export type ProviderCredentialKey = ExternalProviderServer | "textGenerationEndpoint";
 
-const secretName = (provider: ExternalProviderServer): string =>
-  `provider-${provider}-server-password`;
+const secretName = (provider: ProviderCredentialKey): string =>
+  provider === "textGenerationEndpoint"
+    ? "text-generation-endpoint-api-key"
+    : `provider-${provider}-server-password`;
 
 export interface ProviderCredentialsShape {
   readonly getServerPassword: (
-    provider: ExternalProviderServer,
+    provider: ProviderCredentialKey,
   ) => Effect.Effect<string | null, SecretStoreError>;
   readonly replaceServerPassword: (
-    provider: ExternalProviderServer,
+    provider: ProviderCredentialKey,
     password: string | null,
   ) => Effect.Effect<void, SecretStoreError>;
   readonly isServerPasswordConfigured: (
-    provider: ExternalProviderServer,
+    provider: ProviderCredentialKey,
   ) => Effect.Effect<boolean, SecretStoreError>;
 }
 

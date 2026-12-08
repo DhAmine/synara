@@ -15,6 +15,8 @@ import { Effect, Layer, Option } from "effect";
 
 import { parseOpenCodeModelSlug } from "../../provider/opencodeRuntime.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { resolveTextGenerationEndpoint } from "../openAiCompatibleEndpoint.ts";
+import { makeOpenAiCompatibleTextGeneration } from "./OpenAiCompatibleTextGeneration.ts";
 import { TextGenerationError } from "../Errors.ts";
 import * as TextGen from "../Services/TextGeneration.ts";
 import * as Selection from "../textGenerationSelection.ts";
@@ -31,7 +33,14 @@ interface RoutableTextGenerationInput {
   readonly modelSelection?: ModelSelection;
   readonly providerOptions?: ProviderStartOptions;
   readonly cwd: string;
+  readonly writingPreferences?: TextGen.SourceControlWritingPreferences;
 }
+
+// Composer predictions must stay on the chat's own provider instance, so they never
+// use the OpenAI-compatible endpoint or the Git-writing fallback.
+const OPERATIONS_PINNED_TO_CHAT_PROVIDER: ReadonlySet<TextGen.TextGenerationOperation> = new Set([
+  "generateComposerPrediction",
+]);
 
 const makeProviderTextGeneration = Effect.gen(function* () {
   const claudeTextGeneration = yield* TextGen.ClaudeTextGeneration;
@@ -110,6 +119,60 @@ const makeProviderTextGeneration = Effect.gen(function* () {
       }),
     );
   };
+
+  const resolveWritingPreferences = (
+    operation: TextGen.TextGenerationOperation,
+    settings: {
+      readonly sourceControlWritingStyle: TextGen.SourceControlWritingPreferences["style"];
+      readonly sourceControlCustomInstructions: string;
+    },
+    input: RoutableTextGenerationInput,
+  ): Effect.Effect<TextGen.SourceControlWritingPreferences | undefined> =>
+    operation === "generateCommitMessage" || operation === "generatePrContent"
+      ? (settings.sourceControlWritingStyle === "repository"
+          ? readRepositoryWritingExamples(input.cwd)
+          : Effect.succeed({ recentCommitSubjects: [], recentPrTitles: [] })
+        ).pipe(
+          Effect.map((examples) => ({
+            style: settings.sourceControlWritingStyle,
+            customInstructions: settings.sourceControlCustomInstructions,
+            ...examples,
+          })),
+        )
+      : Effect.succeed(undefined);
+
+  // The OpenAI-compatible endpoint, when enabled with a model, is tried before the
+  // provider route. Settings or key read failures just skip it.
+  const resolveEndpointInvocation = <TInput extends RoutableTextGenerationInput>(
+    operation: TextGen.TextGenerationOperation,
+    input: TInput,
+  ): Effect.Effect<{
+    readonly implementation: TextGen.TextGenerationShape;
+    readonly input: TInput;
+  } | null> =>
+    OPERATIONS_PINNED_TO_CHAT_PROVIDER.has(operation)
+      ? Effect.succeed(null)
+      : Effect.gen(function* () {
+          const settings = yield* serverSettings.getSettings;
+          if (resolveTextGenerationEndpoint(settings.textGenerationEndpoint, null) === null) {
+            return null;
+          }
+          const apiKey = yield* serverSettings.getTextGenerationEndpointApiKey;
+          const endpoint = resolveTextGenerationEndpoint(settings.textGenerationEndpoint, apiKey);
+          if (endpoint === null) return null;
+          const writingPreferences = yield* resolveWritingPreferences(operation, settings, input);
+          return {
+            implementation: makeOpenAiCompatibleTextGeneration(endpoint),
+            input: { ...input, ...(writingPreferences ? { writingPreferences } : {}) },
+          };
+        }).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Skipping the text-generation endpoint: settings unavailable", {
+              operation,
+              detail: error.detail,
+            }).pipe(Effect.as(null)),
+          ),
+        );
 
   const resolveRequestedProvider = (input: RoutableTextGenerationInput): ProviderKind =>
     input.modelSelection?.provider ??
@@ -196,15 +259,7 @@ const makeProviderTextGeneration = Effect.gen(function* () {
         providerStartOptionsFromInstance(instance),
       );
       const writingPreferences =
-        operation === "generateCommitMessage" || operation === "generatePrContent"
-          ? {
-              style: settings.sourceControlWritingStyle,
-              customInstructions: settings.sourceControlCustomInstructions,
-              ...(settings.sourceControlWritingStyle === "repository"
-                ? yield* readRepositoryWritingExamples(input.cwd)
-                : { recentCommitSubjects: [], recentPrTitles: [] }),
-            }
-          : undefined;
+        input.writingPreferences ?? (yield* resolveWritingPreferences(operation, settings, input));
       return {
         implementation,
         input: {
@@ -225,9 +280,25 @@ const makeProviderTextGeneration = Effect.gen(function* () {
       routedInput: TInput,
     ) => Effect.Effect<TResult, TextGenerationError>,
   ) =>
-    resolveInvocation(operation, input).pipe(
-      Effect.flatMap(({ implementation, input: routedInput }) => run(implementation, routedInput)),
-    );
+    Effect.gen(function* () {
+      const routed = (routedInput: TInput) =>
+        resolveInvocation(operation, routedInput).pipe(
+          Effect.flatMap(({ implementation, input: resolvedInput }) =>
+            run(implementation, resolvedInput),
+          ),
+        );
+      const endpoint = yield* resolveEndpointInvocation(operation, input);
+      if (endpoint === null) return yield* routed(input);
+      return yield* run(endpoint.implementation, endpoint.input).pipe(
+        Effect.catch((error) =>
+          // Non-blocking: the regular Git writing model still produces the text.
+          Effect.logWarning(
+            "Text-generation endpoint failed; falling back to the Git writing model",
+            { operation, detail: error.detail },
+          ).pipe(Effect.andThen(routed(endpoint.input))),
+        ),
+      );
+    });
 
   return {
     generateCommitMessage: (input) =>

@@ -25,6 +25,34 @@ export const SourceControlCustomInstructions = Schema.String.check(
   Schema.isMaxLength(MAX_SOURCE_CONTROL_CUSTOM_INSTRUCTIONS_LENGTH),
 );
 
+// Optional OpenAI-compatible endpoint (Ollama, LM Studio, a hosted gateway) used for
+// background text such as thread titles, commit messages and pull request text. When it
+// is enabled with a model, generation tries it first and falls back to the Git writing
+// model on failure. The API key lives in the server secret store, never in this JSON.
+export const DEFAULT_TEXT_GENERATION_ENDPOINT_BASE_URL = "http://localhost:11434/v1";
+export const DEFAULT_TEXT_GENERATION_ENDPOINT_TIMEOUT_MS = 60_000;
+export const MIN_TEXT_GENERATION_ENDPOINT_TIMEOUT_MS = 1_000;
+export const MAX_TEXT_GENERATION_ENDPOINT_TIMEOUT_MS = 300_000;
+const TextGenerationEndpointBaseUrl = TrimmedString.check(Schema.isMaxLength(2048));
+const TextGenerationEndpointModel = TrimmedString.check(Schema.isMaxLength(256));
+const TextGenerationEndpointTimeoutMs = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(MIN_TEXT_GENERATION_ENDPOINT_TIMEOUT_MS),
+).check(Schema.isLessThanOrEqualTo(MAX_TEXT_GENERATION_ENDPOINT_TIMEOUT_MS));
+
+export const TextGenerationEndpointSettings = Schema.Struct({
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(() => false)),
+  baseUrl: TextGenerationEndpointBaseUrl.pipe(
+    Schema.withDecodingDefault(() => DEFAULT_TEXT_GENERATION_ENDPOINT_BASE_URL),
+  ),
+  model: TextGenerationEndpointModel.pipe(Schema.withDecodingDefault(() => "")),
+  timeoutMs: TextGenerationEndpointTimeoutMs.pipe(
+    Schema.withDecodingDefault(() => DEFAULT_TEXT_GENERATION_ENDPOINT_TIMEOUT_MS),
+  ),
+  // Server-projected: whether an API key is stored. The key itself is write-only.
+  apiKeyConfigured: Schema.Boolean.pipe(Schema.withDecodingDefault(() => false)),
+});
+export type TextGenerationEndpointSettings = typeof TextGenerationEndpointSettings.Type;
+
 export const CodexAccountId = TrimmedString.check(Schema.isMaxLength(64));
 export type CodexAccountId = typeof CodexAccountId.Type;
 
@@ -195,6 +223,9 @@ export const ServerSettings = Schema.Struct({
       model: DEFAULT_GIT_TEXT_GENERATION_MODEL,
     })),
   ),
+  textGenerationEndpoint: TextGenerationEndpointSettings.pipe(
+    Schema.withDecodingDefault(() => ({})),
+  ),
   providers: Schema.Struct({
     codex: CodexServerProviderSettings.pipe(Schema.withDecodingDefault(() => ({}))),
     claudeAgent: ClaudeServerProviderSettings.pipe(Schema.withDecodingDefault(() => ({}))),
@@ -256,6 +287,16 @@ export const ServerSettingsPatch = Schema.Struct({
   gitAttributionEnabled: Schema.optionalKey(Schema.Boolean),
   defaultBareMode: Schema.optionalKey(Schema.Boolean),
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),
+  textGenerationEndpoint: Schema.optionalKey(
+    Schema.Struct({
+      enabled: Schema.optionalKey(Schema.Boolean),
+      baseUrl: Schema.optionalKey(TextGenerationEndpointBaseUrl),
+      model: Schema.optionalKey(TextGenerationEndpointModel),
+      timeoutMs: Schema.optionalKey(TextGenerationEndpointTimeoutMs),
+      // Write-only. An empty string removes the stored key.
+      apiKey: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4096))),
+    }),
+  ),
   providers: Schema.optionalKey(
     Schema.Struct({
       codex: Schema.optionalKey(

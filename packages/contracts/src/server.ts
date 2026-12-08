@@ -339,6 +339,20 @@ export const ServerConsumeCodexResetCreditResult = Schema.Struct({
 });
 export type ServerConsumeCodexResetCreditResult = typeof ServerConsumeCodexResetCreditResult.Type;
 
+// Tests the saved OpenAI-compatible text-generation endpoint by listing its models.
+// It always uses the saved URL and key, so a stored key never leaves for another origin.
+export const ServerTestTextGenerationEndpointInput = Schema.Struct({});
+export type ServerTestTextGenerationEndpointInput =
+  typeof ServerTestTextGenerationEndpointInput.Type;
+
+export const ServerTestTextGenerationEndpointResult = Schema.Struct({
+  ok: Schema.Boolean,
+  models: Schema.Array(Schema.String),
+  error: Schema.optional(Schema.String),
+});
+export type ServerTestTextGenerationEndpointResult =
+  typeof ServerTestTextGenerationEndpointResult.Type;
+
 export const ServerProviderUsageSnapshot = Schema.Struct({
   provider: ProviderKind,
   // Stable provider-account route. Omitted by legacy local/provider-only snapshots.

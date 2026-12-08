@@ -63,6 +63,7 @@ import {
   ProviderCredentials,
   ProviderCredentialsLive,
   type ExternalProviderServer,
+  type ProviderCredentialKey,
 } from "./providerCredentials";
 import { isProviderCredentialKey } from "./providerChildEnvironment.ts";
 
@@ -84,6 +85,8 @@ export interface ServerSettingsShape {
   readonly subscribeChanges: Effect.Effect<Stream.Stream<ServerSettings>, never, Scope.Scope>;
   readonly streamChanges: Stream.Stream<ServerSettings>;
   readonly streamViews: Stream.Stream<ServerSettingsView>;
+  /** Server-only: the stored API key of the OpenAI-compatible text-generation endpoint. */
+  readonly getTextGenerationEndpointApiKey: Effect.Effect<string | null, ServerSettingsError>;
 }
 
 export interface ServerSettingsSnapshot {
@@ -176,6 +179,7 @@ export class ServerSettingsService extends ServiceMap.Service<
         const changesPubSub = yield* PubSub.unbounded<ServerSettings>();
         const revisionRef = yield* Ref.make(0);
         const legacyProviderImports = yield* Ref.make(EMPTY_LEGACY_PROVIDER_IMPORTS);
+        const endpointApiKeyRef = yield* Ref.make<string | null>(null);
         const emitChange = (settings: ServerSettings) =>
           PubSub.publish(changesPubSub, settings).pipe(Effect.asVoid);
         const projectSettings = (settings: ServerSettings) =>
@@ -192,7 +196,23 @@ export class ServerSettingsService extends ServiceMap.Service<
               derivePatch?.(projectSettings(current)) ?? patch,
               yield* Ref.get(legacyProviderImports),
             );
-            const next = yield* normalizeSettings("<memory>", current, prepared.patch);
+            const endpointApiKey = resolveTextGenerationEndpointApiKeyPatch(
+              current,
+              prepared.patch,
+            );
+            if (endpointApiKey !== undefined) yield* Ref.set(endpointApiKeyRef, endpointApiKey);
+            const normalized = yield* normalizeSettings(
+              "<memory>",
+              current,
+              omitProviderPasswords(prepared.patch),
+            );
+            const next: ServerSettings = {
+              ...normalized,
+              textGenerationEndpoint: {
+                ...normalized.textGenerationEndpoint,
+                apiKeyConfigured: (yield* Ref.get(endpointApiKeyRef)) !== null,
+              },
+            };
             yield* Ref.set(legacyProviderImports, prepared.imports);
             return next;
           }).pipe(
@@ -222,6 +242,7 @@ export class ServerSettingsService extends ServiceMap.Service<
             updateSettings(patch).pipe(
               Effect.map((settings) => toServerSettingsUpdateView(settings, patch)),
             ),
+          getTextGenerationEndpointApiKey: Ref.get(endpointApiKeyRef),
           subscribeChanges: PubSub.subscribe(changesPubSub).pipe(
             Effect.map((subscription) =>
               Stream.fromSubscription(subscription).pipe(Stream.map(projectSettings)),
@@ -624,7 +645,49 @@ function readLegacyProviderPasswords(raw: string): ReadonlyMap<ExternalProviderS
   }
 }
 
+function endpointOrigin(baseUrl: string): string | null {
+  try {
+    return new URL(baseUrl).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The stored endpoint API key is bound to the endpoint's origin. A new key in the
+ * patch replaces it (empty clears it); moving the base URL to another origin
+ * without a new key clears it, so the key is never sent to a host it was not
+ * entered for. Returns undefined when the stored key stays as it is.
+ */
+export function resolveTextGenerationEndpointApiKeyPatch(
+  current: ServerSettings,
+  patch: ServerSettingsPatch,
+): string | null | undefined {
+  const endpointPatch = patch.textGenerationEndpoint;
+  if (endpointPatch?.apiKey !== undefined) {
+    const trimmed = endpointPatch.apiKey.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (endpointPatch?.baseUrl === undefined) return undefined;
+  const previousOrigin = endpointOrigin(current.textGenerationEndpoint.baseUrl);
+  const nextOrigin = endpointOrigin(endpointPatch.baseUrl);
+  return previousOrigin !== nextOrigin && current.textGenerationEndpoint.apiKeyConfigured
+    ? null
+    : undefined;
+}
+
 function omitProviderPasswords(patch: ServerUpdateSettingsInput): ServerUpdateSettingsInput {
+  const withoutEndpointKey: ServerUpdateSettingsInput =
+    patch.textGenerationEndpoint?.apiKey === undefined
+      ? patch
+      : (() => {
+          const { apiKey: _apiKey, ...textGenerationEndpoint } = patch.textGenerationEndpoint;
+          return { ...patch, textGenerationEndpoint };
+        })();
+  return omitProviderServerPasswords(withoutEndpointKey);
+}
+
+function omitProviderServerPasswords(patch: ServerUpdateSettingsInput): ServerUpdateSettingsInput {
   if (!patch.providers) return patch;
   const { serverPassword: _openCodePassword, ...opencode } = patch.providers.opencode ?? {};
   return {
@@ -844,7 +907,7 @@ const makeServerSettings = Effect.gen(function* () {
   const pendingObsoleteSecretNames = new Set<string>();
 
   type ProviderSecretSnapshots = Map<string, Uint8Array | null>;
-  type ProviderPasswordSnapshots = Map<ExternalProviderServer, string | null>;
+  type ProviderPasswordSnapshots = Map<ProviderCredentialKey, string | null>;
 
   const writeTrackedProviderSecret = (
     snapshots: ProviderSecretSnapshots,
@@ -868,7 +931,7 @@ const makeServerSettings = Effect.gen(function* () {
 
   const replaceTrackedProviderPassword = (
     snapshots: ProviderPasswordSnapshots,
-    provider: ExternalProviderServer,
+    provider: ProviderCredentialKey,
     password: string | null,
   ): Effect.Effect<void, ServerSettingsError> =>
     Effect.gen(function* () {
@@ -1062,10 +1125,16 @@ const makeServerSettings = Effect.gen(function* () {
   const withCredentialState = (settings: ServerSettings) =>
     Effect.all({
       opencode: providerCredentials.isServerPasswordConfigured("opencode"),
+      textGenerationEndpoint:
+        providerCredentials.isServerPasswordConfigured("textGenerationEndpoint"),
     }).pipe(
       Effect.map(
         (configured): ServerSettings => ({
           ...settings,
+          textGenerationEndpoint: {
+            ...settings.textGenerationEndpoint,
+            apiKeyConfigured: configured.textGenerationEndpoint,
+          },
           providers: {
             ...settings.providers,
             opencode: {
@@ -1346,6 +1415,14 @@ const makeServerSettings = Effect.gen(function* () {
                 );
               }
             }
+            const endpointApiKey = resolveTextGenerationEndpointApiKeyPatch(current, patch);
+            if (endpointApiKey !== undefined) {
+              yield* replaceTrackedProviderPassword(
+                providerPasswordSnapshots,
+                "textGenerationEndpoint",
+                endpointApiKey,
+              );
+            }
             const normalized = yield* normalizeSettings(
               settingsPath,
               current,
@@ -1400,6 +1477,18 @@ const makeServerSettings = Effect.gen(function* () {
     updateSettingsView: (patch) =>
       updateSettings(patch).pipe(
         Effect.map((settings) => toServerSettingsUpdateView(settings, patch)),
+      ),
+    getTextGenerationEndpointApiKey: providerCredentials
+      .getServerPassword("textGenerationEndpoint")
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new ServerSettingsError({
+              settingsPath,
+              detail: "failed to read the text-generation endpoint API key",
+              cause,
+            }),
+        ),
       ),
     subscribeChanges: PubSub.subscribe(changesPubSub).pipe(
       Effect.map((subscription) =>

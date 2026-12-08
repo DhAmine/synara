@@ -91,9 +91,9 @@ loopback ingress through `ssh -W` and presents the host's SSH capability, a 0600
 over the same verified SSH connection for every session and keeps only in memory. The host
 bridges that session exactly like a Remote v2 client (client role, remote origin, native-only
 surfaces denied). The desktop records each SSH host locally under the signed-in account and
-lists it with the account's computers. Alto is enforced by the desktop: it asks the account
-API for a remote entitlement before every SSH dial and every 60 seconds while connected, and
-closes the session when that is refused. Forgetting the host rotates its capability.
+lists it with the account's computers. Before every SSH dial and every 60 seconds while
+connected, the desktop confirms the host is still recorded under the signed-in account and
+closes the session when it is not. Forgetting the host rotates its capability.
 
 Reconnecting never restarts a server that is already running, because that would stop its
 agents' work. When no server is running, the host starts the connecting desktop's runtime

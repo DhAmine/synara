@@ -333,7 +333,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     id: "usage:usage",
     section: "usage",
-    title: "settings:usageAndBilling",
+    title: "settings:nav_usage",
     keywords: ["settings:remainingQuotaAndCreditsForEachSignedInProvider"],
     target: null,
   },

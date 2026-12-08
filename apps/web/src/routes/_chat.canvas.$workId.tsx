@@ -1,7 +1,7 @@
 import { ThreadId } from "@synara/contracts";
 import { LEAN_FEATURES } from "@synara/shared/leanFeatures";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { CanvasRouteGate } from "~/components/canvas/CanvasProLocked";
+import { CanvasRouteGate } from "~/components/canvas/CanvasAccessGate";
 import CanvasWorkView from "~/components/canvas/CanvasWorkView";
 
 export const Route = createFileRoute("/_chat/canvas/$workId")({
@@ -18,7 +18,7 @@ export const Route = createFileRoute("/_chat/canvas/$workId")({
 function CanvasRoute() {
   const { workId } = Route.useParams();
   const { page, chat } = Route.useSearch();
-  // A deep link without Synara Pro shows the locked view; the work itself is never read.
+  // A deep link the host refuses never mounts the work; the work itself is never read.
   return (
     <CanvasRouteGate>
       <CanvasWorkView

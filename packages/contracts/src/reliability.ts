@@ -36,7 +36,6 @@ export const RELIABILITY_CODES = [
   "remote.ingress_socket_error",
   "remote.tunnel_socket_error",
   ...BETA_HOST_RELIABILITY_CODES,
-  "billing.redirect_failed",
   "migration.startup_blocked",
   "migration.recovery_failed",
   "provider.event_retry",

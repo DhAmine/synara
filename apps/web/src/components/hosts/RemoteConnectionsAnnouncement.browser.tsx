@@ -1,6 +1,6 @@
 import "../../index.css";
 
-import type { AccountBillingStatus, AccountStatus } from "@synara/contracts";
+import type { AccountStatus } from "@synara/contracts";
 import type { HostEnrollment } from "~/lib/hosts/api";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { page } from "vitest/browser";
@@ -22,8 +22,6 @@ const fixture = vi.hoisted(() => ({
   remoteConnections: true,
   remote: null as object | null,
   status: { state: "signed-out" } as AccountStatus,
-  billing: { access: "none" } as Pick<AccountBillingStatus, "access">,
-  billingResponse: null as Promise<Pick<AccountBillingStatus, "access">> | null,
   enrollment: { host: null } as Partial<HostEnrollment>,
   enrollmentUnavailable: false,
 }));
@@ -50,15 +48,6 @@ vi.mock("~/lib/hosts/executionContext", async (importOriginal) => ({
   readExecutionContext: () => ({
     controller: { capabilities: { remoteConnections: fixture.remoteConnections } },
     remote: fixture.remote,
-  }),
-}));
-vi.mock("~/lib/accountBillingFlag", () => ({ ACCOUNT_BILLING_ENABLED: true }));
-vi.mock("~/lib/accountReactQuery", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/lib/accountReactQuery")>()),
-  accountBillingQueryOptions: (status: AccountStatus | null) => ({
-    queryKey: ["account", "billing", status?.state ?? "signed-out"],
-    enabled: status?.state === "signed-in",
-    queryFn: async () => fixture.billingResponse ?? fixture.billing,
   }),
 }));
 
@@ -113,8 +102,6 @@ describe("RemoteConnectionsAnnouncement", () => {
     fixture.remoteConnections = true;
     fixture.remote = null;
     fixture.status = { state: "signed-out" };
-    fixture.billing = { access: "none" };
-    fixture.billingResponse = null;
     fixture.enrollment = { host: null };
     fixture.enrollmentUnavailable = false;
     localStorage.removeItem("test:other-startup-hint");
@@ -135,13 +122,13 @@ describe("RemoteConnectionsAnnouncement", () => {
     localStorage.removeItem(REMOTE_CONNECTIONS_ANNOUNCEMENT_STORAGE_KEY);
   });
 
-  it("sends people without Alto to the plans, once, with no hint over that page", async () => {
+  it("opens Connections from the call to action, once, with no hint over that page", async () => {
     await renderAnnouncement();
-    await page.getByRole("button", { name: "View Alto plans" }).click();
+    await page.getByRole("button", { name: "Connect a device" }).click();
 
     expect(fixture.navigate).toHaveBeenCalledWith({
       to: "/settings",
-      search: { section: "usage", target: "settings-synara-plan" },
+      search: { section: "connections" },
     });
     expect(acknowledged()).toEqual({ acknowledged: true });
     await expect
@@ -149,23 +136,6 @@ describe("RemoteConnectionsAnnouncement", () => {
       .not.toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 700));
     await expect.element(page.getByText("Sign in to connect")).not.toBeInTheDocument();
-  });
-
-  it("waits for an existing Alto subscriber’s billing result before opening Connections", async () => {
-    fixture.status = signedIn;
-    let resolveBilling!: (billing: Pick<AccountBillingStatus, "access">) => void;
-    fixture.billingResponse = new Promise((resolve) => {
-      resolveBilling = resolve;
-    });
-    await renderAnnouncement();
-    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-    resolveBilling({ access: "granted" });
-    await page.getByRole("button", { name: "Connect a device" }).click();
-
-    expect(fixture.navigate).toHaveBeenCalledWith({
-      to: "/settings",
-      search: { section: "connections" },
-    });
   });
 
   it("closes from the hero's close button, then points at the account button", async () => {

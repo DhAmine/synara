@@ -5,15 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const native = vi.hoisted(() => ({
   canvas: { onEvent: vi.fn(() => () => {}), list: vi.fn(), get: vi.fn() },
 }));
-const navigate = vi.hoisted(() => vi.fn());
 vi.mock("../../nativeApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../nativeApi")>()),
   ensureNativeApi: () => native,
   readNativeApi: () => undefined,
-}));
-vi.mock("@tanstack/react-router", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
-  useNavigate: () => navigate,
 }));
 // The host offers the canvas library; access alone decides.
 vi.mock("~/wsNativeApi", async (importOriginal) => ({
@@ -39,7 +34,7 @@ import { render } from "vitest-browser-react";
 import { serverQueryKeys } from "~/lib/serverReactQuery";
 import { selectRightDockState, useRightDockStore } from "~/rightDockStore";
 
-import { CanvasDockPaneLocked, CanvasRouteGate } from "./CanvasProLocked";
+import { CanvasDockPaneGate, CanvasRouteGate } from "./CanvasAccessGate";
 import { CanvasTurnCard } from "./CanvasTurnCard";
 import { useCanvasPaneRequestStore } from "./canvasStores";
 import { CanvasEventBridge } from "./useCanvasLibrary";
@@ -66,9 +61,8 @@ async function renderWith(access: Access, ui: ReactNode) {
 
 const thread = ThreadId.makeUnsafe("chat-locked");
 
-describe("design canvas without Synara Pro", () => {
+describe("design canvas access gate", () => {
   beforeEach(() => {
-    navigate.mockReset();
     native.canvas.onEvent.mockClear();
     native.canvas.list.mockReset();
     native.canvas.get.mockReset();
@@ -77,32 +71,6 @@ describe("design canvas without Synara Pro", () => {
   });
   afterEach(() => {
     useRightDockStore.getState().clearThreadDockState(thread);
-  });
-
-  it("shows the locked view on /canvas and deep links, with Upgrade to Alto (Pro) opening the plan in Settings", async () => {
-    const library = vi.fn(() => <p>library</p>);
-    const { screen } = await renderWith(
-      "locked",
-      <CanvasRouteGate>
-        <Library render={library} />
-      </CanvasRouteGate>,
-    );
-    try {
-      await expect
-        .element(page.getByText("Synara Design is part of Synara Alto (Pro)"))
-        .toBeVisible();
-      expect(document.querySelector("[data-canvas-pro-locked]")).toBeTruthy();
-      // Nothing of the canvas mounts or asks the host for data.
-      expect(library).not.toHaveBeenCalled();
-      expect(native.canvas.list).not.toHaveBeenCalled();
-      await userEvent.click(page.getByRole("button", { name: "Upgrade to Alto (Pro)" }));
-      expect(navigate).toHaveBeenCalledWith({
-        to: "/settings",
-        search: { section: "usage", target: "settings-synara-plan" },
-      });
-    } finally {
-      await screen.unmount();
-    }
   });
 
   it("mounts the canvas only once access is granted, and nothing while the host is unknown", async () => {
@@ -115,7 +83,6 @@ describe("design canvas without Synara Pro", () => {
     );
     try {
       await expect.element(page.getByText("Loading canvas…")).toBeVisible();
-      expect(document.querySelector("[data-canvas-pro-locked]")).toBeNull();
       expect(library).not.toHaveBeenCalled();
     } finally {
       await pending.screen.unmount();
@@ -128,7 +95,6 @@ describe("design canvas without Synara Pro", () => {
     );
     try {
       await expect.element(page.getByText("library")).toBeVisible();
-      expect(document.querySelector("[data-canvas-pro-locked]")).toBeNull();
     } finally {
       await granted.screen.unmount();
     }
@@ -147,7 +113,6 @@ describe("design canvas without Synara Pro", () => {
     );
     try {
       await expect.element(page.getByText("Landing page")).toBeVisible();
-      await expect.element(page.getByText("Requires Synara Alto (Pro)")).toBeVisible();
       expect(native.canvas.get).not.toHaveBeenCalled();
       await userEvent.click(page.getByRole("button", { name: "Open", exact: true }));
       const pane = selectRightDockState(thread)(useRightDockStore.getState()).panes.find(
@@ -162,12 +127,10 @@ describe("design canvas without Synara Pro", () => {
     )!;
     const locked = await renderWith(
       "locked",
-      <CanvasDockPaneLocked hostThreadId={thread} paneId={pane.id} pending={false} />,
+      <CanvasDockPaneGate hostThreadId={thread} paneId={pane.id} />,
     );
     try {
-      await expect
-        .element(page.getByText("Synara Design is part of Synara Alto (Pro)"))
-        .toBeVisible();
+      await expect.element(page.getByText("Loading canvas…")).toBeVisible();
       await userEvent.click(page.getByRole("button", { name: "Close panel" }));
       expect(
         selectRightDockState(thread)(useRightDockStore.getState()).panes.some(

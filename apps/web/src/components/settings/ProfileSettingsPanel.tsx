@@ -55,7 +55,6 @@ import {
   toDisplayName,
 } from "../profile/profileFormatting";
 import { SettingsSegmentedControl } from "./SettingControls";
-import { useSynaraPlan } from "./BillingSettingsPanel";
 import { SettingsRow, SettingsSection } from "./SettingsPanelPrimitives";
 import { accountUsageSummaryQueryOptions } from "~/lib/accountReactQuery";
 import { profileShareUrl } from "~/lib/accountLogic";
@@ -730,11 +729,10 @@ function capitalize(value: string): string {
   return value.length > 0 ? value[0]!.toUpperCase() + value.slice(1) : value;
 }
 
-// Signed-in account actions grouped in one card: identity + sign out, plan, delete.
+// Signed-in account actions grouped in one card: identity + sign out, delete.
 function SynaraAccountSection() {
   const { t } = useTranslation();
   const account = useAccount();
-  const plan = useSynaraPlan();
   return (
     <SettingsSection title="settings:profile_synaraAccount">
       <SettingsRow
@@ -751,19 +749,6 @@ function SynaraAccountSection() {
           </Button>
         }
       />
-      {plan ? (
-        <SettingsRow
-          title={t("settings:profile_plan")}
-          description={
-            plan.granted ? t("settings:altoProPlan") : t("settings:profile_planDescriptionFree")
-          }
-          control={
-            <Button variant="outline" size="sm" onClick={plan.open}>
-              {t("settings:profile_seePlans")}
-            </Button>
-          }
-        />
-      ) : null}
       <DeleteAccountControl />
     </SettingsSection>
   );

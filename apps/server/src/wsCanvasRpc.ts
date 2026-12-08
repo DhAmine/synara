@@ -29,11 +29,7 @@ import { setCanvasChatSelection } from "./canvasChatSelection";
 import { makeCanvasFontService } from "./canvasFonts";
 import { makeCanvasLibraryStore } from "./canvasLibraryStore";
 import { registerCanvasRenderClient, submitCanvasRender } from "./canvasRenderRequests";
-import {
-  designCanvasProRequiredError,
-  isDesignCanvasEnabled,
-  onDesignCanvasAccessChange,
-} from "./designCanvasAccess";
+import { designCanvasUnavailableError, isDesignCanvasEnabled } from "./designCanvasAccess";
 
 type CanvasLibraryStore = ReturnType<typeof makeCanvasLibraryStore>;
 
@@ -52,9 +48,8 @@ export interface CanvasRpcHandlerDeps {
 export function makeCanvasRpcHandlers(deps: CanvasRpcHandlerDeps) {
   const canvasLibrary = makeCanvasLibraryStore(deps.stateDir);
   const canvasFonts = makeCanvasFontService({ stateDir: deps.stateDir });
-  // Checked when each request runs, so a lapse or renewal applies to the next call.
   const gate = Effect.suspend(() =>
-    isDesignCanvasEnabled() ? Effect.void : Effect.fail(designCanvasProRequiredError()),
+    isDesignCanvasEnabled() ? Effect.void : Effect.fail(designCanvasUnavailableError()),
   );
   const canvasEffect = <A>(make: () => Effect.Effect<A, unknown>) =>
     gate.pipe(
@@ -83,22 +78,13 @@ export function makeCanvasRpcHandlers(deps: CanvasRpcHandlerDeps) {
   const events = Stream.callback<CanvasStreamEvent>((queue) =>
     Effect.gen(function* () {
       const publish = (event: CanvasStreamEvent) => {
-        // Losing Pro silences an open subscription rather than failing it (a failed
-        // stream reconnects the client's whole socket); the client unsubscribes once
-        // its config shows the lock.
-        if (!isDesignCanvasEnabled()) return;
         Effect.runFork(Queue.offer(queue, event).pipe(Effect.asVoid));
       };
       const unsubscribe = canvasLibrary.subscribe(publish);
       // Each live editor client can answer agent screenshot requests.
       const releaseRenderer = registerCanvasRenderClient();
-      // Regaining Pro repairs whatever changed meanwhile with a full refetch.
-      const unwatch = onDesignCanvasAccessChange(({ access }) => {
-        if (access === "granted") publish({ type: "changed" });
-      });
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
-          unwatch();
           unsubscribe();
           releaseRenderer();
         }),
@@ -115,7 +101,7 @@ export function makeCanvasRpcHandlers(deps: CanvasRpcHandlerDeps) {
     ) =>
       isDesignCanvasEnabled()
         ? deps.guardEventStream(clientId, events)
-        : Stream.fail(designCanvasProRequiredError()),
+        : Stream.fail(designCanvasUnavailableError()),
     [WS_METHODS.canvasList]: (input: Parameters<CanvasLibraryStore["list"]>[0]) =>
       canvasRpc(() => canvasLibrary.list(input)),
     [WS_METHODS.canvasGet]: (input: CanvasWorkInput) =>

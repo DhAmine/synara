@@ -227,9 +227,9 @@ export type ServerProviderUpdateState = NonNullable<ServerProviderStatus["update
 const ServerProviderStatuses = Schema.Array(ServerProviderStatus);
 
 /**
- * Whether this host serves the design canvas: "granted" with a confirmed Synara Pro
- * subscription (or a development opt-in), "locked" otherwise. The server decides and
- * refuses every canvas RPC while locked; clients only choose what to show.
+ * Whether this host serves the design canvas: "granted" when the build enables it,
+ * "locked" otherwise. The server decides and refuses every canvas RPC while locked;
+ * clients only choose what to show.
  */
 export const ServerDesignCanvasAccess = Schema.Struct({
   access: Schema.Literals(["granted", "locked"]),
@@ -251,7 +251,7 @@ export const ServerConfig = Schema.Struct({
   issues: ServerConfigIssues,
   providers: ServerProviderStatuses,
   availableEditors: Schema.Array(EditorId),
-  /** Absent from servers older than the Pro gate; clients treat absence as locked. */
+  /** Absent from older servers; clients treat absence as locked. */
   designCanvas: Schema.optional(ServerDesignCanvasAccess),
 });
 export type ServerConfig = typeof ServerConfig.Type;

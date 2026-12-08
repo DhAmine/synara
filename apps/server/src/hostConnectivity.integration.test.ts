@@ -103,24 +103,20 @@ it("persists host linking without creating remote device trust or a TLS root", a
 });
 
 it.each([
-  { name: "owner mismatch", status: 200, enforced: true, code: undefined, mismatchedOwner: true },
-  { name: "enforced snapshot", status: 200, enforced: true, code: undefined },
+  { name: "owner mismatch", status: 200, code: undefined, mismatchedOwner: true },
   {
-    name: "subscription refusal",
+    name: "access refusal",
     status: 403,
-    enforced: true,
     code: "subscription_required",
     reliability: "remote.authorization_subscription_required",
   },
   {
-    name: "billing outage",
+    name: "account service outage",
     status: 503,
-    enforced: true,
-    code: "billing_unavailable",
+    code: "internal_error",
     reliability: "remote.authorization_failed",
   },
-  { name: "explicitly disabled snapshot", status: 200, enforced: false, code: undefined },
-  { name: "older default-off snapshot", status: 200, enforced: undefined, code: undefined },
+  { name: "authorized snapshot", status: 200, code: undefined },
 ])("handles $name before a missing TLS root can bypass admission policy", async (scenario) => {
   vi.stubEnv("SYNARA_DESKTOP_BUNDLE_ID", SYNARA_REMOTE_BUNDLE_ID);
   const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), "synara-connectivity-policy-"));
@@ -165,14 +161,13 @@ it.each([
       response.end(
         JSON.stringify(
           scenario.code
-            ? { error: scenario.code, message: "Commercial verification unavailable" }
+            ? { error: scenario.code, message: "Authorization unavailable" }
             : {
                 ownerUserId: "owner",
                 orgId: "org",
                 ownerInOrg: true,
                 discoverable: true,
                 revokedDeviceJkts: [],
-                remoteBillingEnforced: scenario.enforced,
               },
         ),
       );
@@ -213,7 +208,6 @@ it.each([
       const stop = await startup;
       await stop();
       expect(authenticatedRequests).toEqual([]);
-      expect((await readAccountFile(baseDir))?.remoteBillingPolicy).toBeUndefined();
       expect(fs.existsSync(remoteTlsIdentityPath(config.secretsDir))).toBe(false);
       return;
     }
@@ -227,21 +221,7 @@ it.each([
       expect(reportReliabilityIssue).toHaveBeenCalledExactlyOnceWith(scenario.reliability);
     else expect(reportReliabilityIssue).not.toHaveBeenCalled();
     expect(fs.existsSync(remoteTlsIdentityPath(config.secretsDir))).toBe(false);
-    const stored = await readAccountFile(baseDir);
-    if (scenario.enforced === undefined) expect(stored?.remoteBillingPolicy).toBeUndefined();
-    else
-      expect(stored?.remoteBillingPolicy).toEqual({
-        apiIssuer: accountApiIssuer(accountUrl),
-        hostId,
-        ownerUserId: "owner",
-        enforced: scenario.enforced,
-      });
-    expect(registry.remoteBillingEnforced).toBe(scenario.enforced === true);
-    expect(registry.canAdmitRemoteSession()).toBe(scenario.enforced !== true);
-    const release = registry.registerLegacyConnection(vi.fn());
-    if (scenario.enforced) expect(release).toBeUndefined();
-    else expect(release).toBeTypeOf("function");
-    release?.();
+    expect(registry.size).toBe(0);
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve, reject) =>

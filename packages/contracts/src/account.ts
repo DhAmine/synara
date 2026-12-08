@@ -310,8 +310,6 @@ export type ListHostsResponse = typeof ListHostsResponse.Type;
  */
 export const InstanceInfo = Schema.Struct({
   version: TrimmedNonEmptyString,
-  /** Deployment policy only; this never grants an account paid access. */
-  remoteBillingEnforced: Schema.optional(Schema.Boolean),
   authMode: Schema.Literal("workos"),
   clientId: TrimmedNonEmptyString,
   workosApiUrl: TrimmedNonEmptyString,

@@ -72,13 +72,9 @@ async function revokeAccountSessions(deviceId: AccountDevice["id"]) {
 /** Rendered only when signed in with remote connections available. */
 export function ConnectionsThisComputer({
   computerNoun,
-  onRefreshBilling,
-  onViewProPlans,
 }: {
   /** "Mac" on macOS, "computer" elsewhere. */
   computerNoun: string;
-  onRefreshBilling?: (() => void) | undefined;
-  onViewProPlans?: (() => void) | undefined;
 }) {
   const { state, loadError, refresh } = useRemoteHostState();
   // Re-checks invitation expiry between polls; Date.now() in render is impure.
@@ -159,14 +155,7 @@ export function ConnectionsThisComputer({
         title={`Devices that can control this ${computerNoun}`}
         action={
           <div className="flex items-center gap-1.5">
-            <IconButton
-              label="Refresh"
-              variant="ghost"
-              onClick={() => {
-                void refresh();
-                onRefreshBilling?.();
-              }}
-            >
+            <IconButton label="Refresh" variant="ghost" onClick={() => void refresh()}>
               <RotateCcwIcon className="size-3.5" />
             </IconButton>
             <Button size="xs" shape="capsule" onClick={() => setDialog("add")}>
@@ -176,17 +165,6 @@ export function ConnectionsThisComputer({
         }
       >
         <SettingsCard>
-          {onViewProPlans ? (
-            <SettingsListRow
-              title={t("settings:synaraAltoPro")}
-              description={`Alto includes remote access to this ${computerNoun}. Local use stays free.`}
-              actions={
-                <Button size="xs" shape="capsule" variant="subtle" onClick={onViewProPlans}>
-                  View Alto plans
-                </Button>
-              }
-            />
-          ) : null}
           <SettingsListRow
             title="Allow connections"
             description={

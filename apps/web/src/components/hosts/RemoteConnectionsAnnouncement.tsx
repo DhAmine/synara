@@ -1,7 +1,6 @@
 // FILE: RemoteConnectionsAnnouncement.tsx
 // Purpose: One-time launch for Remote Connections: a sheet, then a hint on the sidebar
-//          account button. Without Synara Alto the sheet opens the plans in Usage &
-//          limits; with Alto (or where billing is off) it opens Connections.
+//          account button. The sheet opens Connections.
 // Layer: Root web overlay
 // Exports: RemoteConnectionsAnnouncement, RemoteConnectionsCoachmark,
 //          useRemoteConnectionsAvailable, useClearOfOutsideDialogs
@@ -23,15 +22,12 @@ import { useEffect, useState, type ButtonHTMLAttributes, type ReactElement } fro
 
 import { useAccount } from "~/hooks/useAccount";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
-import { ACCOUNT_BILLING_ENABLED } from "~/lib/accountBillingFlag";
-import { accountBillingQueryOptions } from "~/lib/accountReactQuery";
 import { shouldPromptForDiscoverability } from "~/lib/hosts/enrollment";
 import { readExecutionContext } from "~/lib/hosts/executionContext";
 import { remoteHostEnrollmentQueryOptions } from "~/lib/hosts/queries";
 import { useOnboardingDialogStore } from "~/onboarding/onboardingDialogStore";
 import { AnnouncementSheet } from "../AnnouncementSheet";
 import { OneTimeCoachmark } from "../OneTimeCoachmark";
-import { useOpenSynaraPlan } from "../settings/BillingSettingsPanel";
 import { RemoteConnectionsAnnouncementHero } from "./RemoteConnectionsAnnouncementHero";
 
 export const REMOTE_CONNECTIONS_ANNOUNCEMENT_STORAGE_KEY =
@@ -87,25 +83,12 @@ export function useClearOfOutsideDialogs(wanted: boolean): boolean {
 
 export function RemoteConnectionsAnnouncement({ deferred = false }: { deferred?: boolean }) {
   const navigate = useNavigate();
-  const openPlans = useOpenSynaraPlan();
   const [storage, setStorage] = useAnnouncementStorage();
   const onboardingOpen = useOnboardingDialogStore((state) => state.isOpen);
   const available = useRemoteConnectionsAvailable();
   const unseen = available && !storage.acknowledged;
   const wanted = unseen && !deferred;
   const clear = useClearOfOutsideDialogs(wanted);
-
-  const { status, statusQuery } = useAccount();
-  const billingOptions = accountBillingQueryOptions(status);
-  const billing = useQuery({
-    ...billingOptions,
-    enabled: billingOptions.enabled === true && ACCOUNT_BILLING_ENABLED && wanted,
-  });
-  const checkingAccess =
-    ACCOUNT_BILLING_ENABLED &&
-    (statusQuery.isPending || (billingOptions.enabled === true && billing.isPending));
-  const offerPlans =
-    ACCOUNT_BILLING_ENABLED && (status?.state === "signed-out" || billing.data?.access === "none");
 
   // The first-run tour already pairs a device; don't announce the feature afterwards.
   useEffect(() => {
@@ -114,23 +97,18 @@ export function RemoteConnectionsAnnouncement({ deferred = false }: { deferred?:
 
   return (
     <AnnouncementSheet
-      open={wanted && clear && !checkingAccess}
+      open={wanted && clear}
       order="last"
       presentation="feature"
       hero={<RemoteConnectionsAnnouncementHero />}
       title="Introducing Remote Connections"
-      description={
-        offerPlans
-          ? "Control Synara on one computer from another with Synara Alto. The iPhone app is now in beta."
-          : "Control Synara on one computer from another. Pair a device to start. The iPhone app is now in beta."
-      }
+      description="Control Synara on one computer from another. Pair a device to start. The iPhone app is now in beta."
       dismissLabel="Not now"
-      confirmLabel={offerPlans ? "View Alto plans" : "Connect a device"}
+      confirmLabel="Connect a device"
       onDismiss={() => setStorage({ acknowledged: true, pointToAccount: true })}
       onConfirm={() => {
         setStorage({ acknowledged: true });
-        if (offerPlans) openPlans();
-        else void navigate({ to: "/settings", search: { section: "connections" } });
+        void navigate({ to: "/settings", search: { section: "connections" } });
       }}
     />
   );

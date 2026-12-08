@@ -39,9 +39,6 @@ import { randomUUID } from "node:crypto";
 import OS from "node:os";
 
 import type {
-  AccountBillingStatus,
-  AccountBillingCheckoutRequest,
-  AccountBillingRedirect,
   AccountDeleteInput,
   AccountAuthenticateOtpInput,
   AccountDevice,
@@ -100,10 +97,9 @@ import {
 import { createServerAccountClient } from "./accountHttp";
 import { createSignInTiming, type SignInTiming } from "./accountSignInTiming";
 import { nudgeAccountUsageReporter } from "./accountUsageReporterRegistry";
-import { nudgeProEntitlement } from "./proEntitlementRegistry";
 import { isAccountRefusal } from "./accountRefusal";
 import { exponentialBackoffMs, jitterMs } from "./backoff";
-import { noteRemoteAccessGranted, nudgeHostAuthorization } from "./hostConnectivitySignals";
+import { nudgeHostAuthorization } from "./hostConnectivitySignals";
 import { Effect, Path as EffectPath } from "effect";
 import { deriveServerPaths } from "./config";
 import { HostSecretsCoordinator } from "./hostSecrets/coordinator";
@@ -222,11 +218,6 @@ export interface AccountSessionOptions {
 
 export interface AccountSession {
   status(): Promise<AccountStatus>;
-  billingStatus(): Promise<AccountBillingStatus>;
-  /** Remote access entitlement for desktop-managed SSH hosts (ADR 0017). */
-  remoteEntitlement(): Promise<{ readonly leaseSeconds: number }>;
-  billingCheckout(input: AccountBillingCheckoutRequest): Promise<AccountBillingRedirect>;
-  billingPortal(): Promise<AccountBillingRedirect>;
   /** Asks the account service to email a 6-digit sign-in code. */
   sendOtp(input: AccountSendOtpInput): Promise<AccountSendOtpResult>;
   /**
@@ -384,8 +375,6 @@ export function createAccountSession(
         readonly timer: ReturnType<typeof setTimeout>;
       }
     | undefined;
-  /** Whether the last billing read reported access; a refusal is lifted only when that changes. */
-  let billingAccessGranted: boolean | undefined;
   /** The last refused device registration, for the status-read backoff. */
   let registrationRefusal:
     | { readonly identity: string; readonly refusals: number; readonly retryAt: number }
@@ -447,38 +436,6 @@ export function createAccountSession(
     return withFreshAccessToken({ baseDir: credentialDir, client, credentials }, (accessToken) =>
       fn(accessToken, client),
     );
-  }
-
-  // Checkout/portal links belong to one identity. Never return an earlier
-  // account's billing result after another renderer changes the session.
-  async function withBillingSession<A>(fn: (token: string, client: AccountClient) => Promise<A>) {
-    const expected = await readAccountCredentials(credentialDir);
-    if (!expected) throw new SessionExpiredError();
-    const client = clientFor(expected.accountUrl);
-    const assertCurrentAccount = async (accessToken: string) => {
-      const current = await readAccountCredentials(credentialDir);
-      if (
-        !current ||
-        current.accountUrl !== expected.accountUrl ||
-        current.organizationId !== expected.organizationId ||
-        // Legacy files can learn their user during renewal. The access token
-        // still has to match the one on disk when no user was captured.
-        (expected.userId === undefined
-          ? current.accessToken !== accessToken
-          : current.userId !== expected.userId)
-      ) {
-        throw new WorkspaceAccessChangedError();
-      }
-    };
-    const { result, accessToken } = await withFreshAccessToken(
-      { baseDir: credentialDir, client, credentials: expected },
-      async (token) => {
-        await assertCurrentAccount(token);
-        return { result: await fn(token, client), accessToken: token };
-      },
-    );
-    await assertCurrentAccount(accessToken);
-    return result;
   }
 
   function deviceRegistrationOptions(accountUrl: string) {
@@ -871,7 +828,6 @@ export function createAccountSession(
     context.onPersisted?.();
     // A new sign-in retries a refused registration at once.
     registrationRefusal = undefined;
-    billingAccessGranted = undefined;
 
     // Enrollment and the final `/me` are independent once the pair is on
     // disk, so they run together. Enrollment gets a bounded wait and then
@@ -895,8 +851,6 @@ export function createAccountSession(
       // the reporter's first flush has no watermark and backfills everything.
       // Deferred so its synchronous SQLite cannot delay this sign-in's answer.
       setTimeout(nudgeAccountUsageReporter, SIGN_IN_USAGE_NUDGE_DELAY_MS).unref?.();
-      // And the Synara Pro decision (the design canvas) re-reads this account's subscription.
-      nudgeProEntitlement();
     }
   }
 
@@ -1210,29 +1164,6 @@ export function createAccountSession(
       return withSession((token, client) => client.getUsageSummary(token, input.utcOffsetMinutes));
     },
 
-    async billingStatus() {
-      const status = await withBillingSession((token, client) => client.billingStatus(token));
-      // A host refused for lack of access may retry its own authorization now.
-      const granted = status.access === "granted";
-      if (granted) {
-        // Access that was just granted lifts a refusal; an unchanged grant
-        // must not reset the backoff on every billing read.
-        if (billingAccessGranted !== true) registrationRefusal = undefined;
-        noteRemoteAccessGranted();
-      }
-      billingAccessGranted = granted;
-      return status;
-    },
-    remoteEntitlement() {
-      return withBillingSession((token, client) => client.remoteEntitlement(token));
-    },
-    billingCheckout(input) {
-      return withBillingSession((token, client) => client.billingCheckout(token, input));
-    },
-    billingPortal() {
-      return withBillingSession((token, client) => client.billingPortal(token));
-    },
-
     async listHosts() {
       await afterEnrollment();
       return withSession((token, client) => client.listHosts(token));
@@ -1411,7 +1342,6 @@ export function createAccountSession(
         registrationRefusal = undefined;
         hostSecretsCoordinator = undefined;
       });
-      nudgeProEntitlement({ signedOut: true });
     },
 
     async signOut() {
@@ -1424,8 +1354,6 @@ export function createAccountSession(
       deviceRegistrationAttempt = undefined;
       registrationRefusal = undefined;
       hostSecretsCoordinator = undefined;
-      // Signed out always locks Pro features, before the refresh confirms it.
-      nudgeProEntitlement({ signedOut: true });
     },
 
     isVerificationUrlAllowed(url) {

@@ -1,4 +1,4 @@
-import { designCanvasAccess, onDesignCanvasAccessChange } from "./designCanvasAccess";
+import { designCanvasAccess } from "./designCanvasAccess";
 import { makeCanvasRpcHandlers, projectExistsFrom } from "./wsCanvasRpc";
 import { AgentGateway } from "./agentGateway/Services/AgentGateway";
 import {
@@ -134,11 +134,7 @@ import {
 } from "./projectAgent/libraryGit";
 import { ProjectAgentRepository } from "./persistence/Services/ProjectAgentRepository";
 import { authErrorResponse, makeEffectAuthRequest } from "./auth/effectHttp";
-import {
-  decideWithBillingPolicy,
-  isTrustedLocalServerToken,
-  runWithRemoteAdmission,
-} from "./auth/remoteAccess";
+import { runWithRemoteAdmission } from "./auth/remoteAccess";
 import {
   ServerAuth,
   AuthError,
@@ -302,10 +298,7 @@ import { makeMcpConnectorRpcHandlers } from "./wsMcpConnectorRpc";
 import { makeJiraRpcHandlers } from "./wsJiraRpc";
 import { JiraService } from "./jira/Services/JiraService";
 import { makeHostsRpcHandlers } from "./wsHostsRpc";
-import {
-  RemoteSessionRegistryService,
-  type RemoteSessionRegistry,
-} from "./remoteSessions/sessionRegistry";
+import { RemoteSessionRegistryService } from "./remoteSessions/sessionRegistry";
 import { HostConnectionRegistryService } from "./hostConnections/registry";
 import { makeHostConnectionsPort } from "./hostConnections/port";
 import { makeSshHostRuntime } from "./hostConnections/sshHostRuntime";
@@ -1477,7 +1470,6 @@ const makeWsRpcHandlersLayer = () =>
         config,
         desktopVersion: serverVersion,
         readBinding: readRemoteAccountBinding,
-        remoteEntitlement: () => accountSession.remoteEntitlement(),
       });
       const threadHandoff = makeRemoteThreadHandoffHandlers({
         environment: serverEnvironment,
@@ -3216,31 +3208,14 @@ const makeWsRpcHandlersLayer = () =>
                       payload: { providers },
                     })),
                   ),
-                  Stream.merge(
-                    bufferLiveUiStream(serverSettings.streamViews, {
-                      label: "server.settings",
-                      onDroppedEvents: failLiveUiStreamForSnapshotResync,
-                    }).pipe(
-                      Stream.map((settings) => ({
-                        type: "settingsUpdated" as const,
-                        payload: { settings },
-                      })),
-                    ),
-                    // Synara Pro confirmed or lost: clients refetch the config and show or lock
-                    // the canvas. Only the access change rides along, not keybinding issues.
-                    Stream.callback<ServerConfigStreamEvent>((queue) =>
-                      Effect.gen(function* () {
-                        const unwatch = onDesignCanvasAccessChange((designCanvas) => {
-                          Effect.runFork(
-                            Queue.offer(queue, {
-                              type: "configUpdated",
-                              payload: { issues: [], providers: [], designCanvas },
-                            }).pipe(Effect.asVoid),
-                          );
-                        });
-                        yield* Effect.addFinalizer(() => Effect.sync(unwatch));
-                      }),
-                    ),
+                  bufferLiveUiStream(serverSettings.streamViews, {
+                    label: "server.settings",
+                    onDroppedEvents: failLiveUiStreamForSnapshotResync,
+                  }).pipe(
+                    Stream.map((settings) => ({
+                      type: "settingsUpdated" as const,
+                      payload: { settings },
+                    })),
                   ),
                 ),
               ),
@@ -3948,7 +3923,6 @@ export function authenticateRpcWebSocketUpgrade(input: {
   readonly legacyToken: string | null;
   readonly request: AuthRequest;
   readonly serverAuth: Pick<ServerAuthShape, "authenticateWebSocketUpgrade">;
-  readonly remoteSessions: RemoteSessionRegistry;
 }): Effect.Effect<AuthenticatedSession | null, AuthError> {
   const explicitCredential =
     input.request.url?.searchParams.has("wsToken") ||
@@ -3956,30 +3930,17 @@ export function authenticateRpcWebSocketUpgrade(input: {
     Object.entries(input.request.cookies).some(
       ([name, value]) => /^synara_session(?:_\d+)?$/.test(name) && Boolean(value),
     );
-  const route = (remoteBillingEnforced: boolean): "local" | "authenticate" => {
-    // The local desktop retains its private-token authority even with a stale browser cookie.
-    if (remoteBillingEnforced && isTrustedLocalServerToken(input.config, input.legacyToken))
-      return "local";
-    // An explicit client ticket must retain its client role even on an otherwise
-    // accountless loopback server. Never promote an authenticated remote bridge.
-    if (explicitCredential) return "authenticate";
-    if (
-      !remoteBillingEnforced &&
-      (!requiresWebSocketAuthentication(input.config) ||
-        (isLoopbackHost(input.config.host) &&
-          !input.config.publicUrl &&
-          input.legacyToken === input.config.authToken))
-    )
-      return "local";
-    return "authenticate";
-  };
-  return decideWithBillingPolicy(input.remoteSessions, route).pipe(
-    Effect.flatMap((decision) =>
-      decision === "local"
-        ? Effect.succeed(null)
-        : input.serverAuth.authenticateWebSocketUpgrade(input.request),
-    ),
-  );
+  // An explicit client ticket must retain its client role even on an otherwise
+  // accountless loopback server. Never promote an authenticated remote bridge.
+  const local =
+    !explicitCredential &&
+    (!requiresWebSocketAuthentication(input.config) ||
+      (isLoopbackHost(input.config.host) &&
+        !input.config.publicUrl &&
+        input.legacyToken === input.config.authToken));
+  return local
+    ? Effect.succeed(null)
+    : input.serverAuth.authenticateWebSocketUpgrade(input.request);
 }
 
 /**
@@ -3993,7 +3954,6 @@ export function authorizeDeviceFrameWebSocketUpgrade(input: {
   readonly legacyToken: string | null;
   readonly request: AuthRequest;
   readonly serverAuth: Pick<ServerAuthShape, "authenticateWebSocketUpgrade">;
-  readonly remoteSessions: RemoteSessionRegistry;
 }): Effect.Effect<boolean> {
   return authenticateRpcWebSocketUpgrade(input).pipe(
     Effect.as(true),
@@ -4067,7 +4027,6 @@ export function makeWebsocketRpcRouteLayer<R>(
             legacyToken,
             request: makeEffectAuthRequest(request),
             serverAuth,
-            remoteSessions,
           });
 
           if (!authenticatedSession) {
@@ -4090,11 +4049,6 @@ export function makeWebsocketRpcRouteLayer<R>(
             }),
           );
           if (authenticatedSession.accessOrigin === "local") return yield* connection;
-          if (!remoteSessions.canAdmitRemoteSession())
-            return yield* new AuthError({
-              message: "Remote authorization unavailable.",
-              status: 503,
-            });
           // Modern device bridges already register their outer socket with this registry.
           return yield* attachmentPrincipal.ownerId.startsWith("remote-device:")
             ? connection
@@ -4236,7 +4190,6 @@ const runAuthorizedFrameConnection = <E, R>(
       legacyToken: url.searchParams.get("token"),
       request: makeEffectAuthRequest(request),
       serverAuth,
-      remoteSessions,
     });
     return yield* authenticated
       ? runWithRemoteAdmission(

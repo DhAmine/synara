@@ -28,14 +28,12 @@ const binding = {
   organizationId: "org-1",
 };
 let secretsDir: string;
-let entitlement: ReturnType<typeof vi.fn>;
 
-function runtime() {
+function runtime(readBinding: () => Promise<typeof binding> = async () => binding) {
   return makeSshHostRuntime({
     config: { host: "127.0.0.1", publicUrl: undefined, secretsDir, stateDir: secretsDir },
     desktopVersion: "1.1.0",
-    readBinding: async () => binding,
-    remoteEntitlement: entitlement as never,
+    readBinding,
     upgradeDelayMs: 0,
   });
 }
@@ -55,7 +53,6 @@ async function addRecord(environmentId: string, overrides: Partial<typeof bindin
 
 beforeEach(async () => {
   secretsDir = await mkdtemp(join(tmpdir(), "synara-ssh-hosts-"));
-  entitlement = vi.fn(async () => ({ leaseSeconds: 60 }));
   for (const mock of Object.values(bootstrap)) mock.mockReset();
 });
 afterEach(async () => {
@@ -87,19 +84,19 @@ describe("makeSshHostRuntime", () => {
     expect(await ssh.listDesired()).toEqual([]);
   });
 
-  it("never touches the host when the account has no remote entitlement", async () => {
+  it("never touches the host when the signed-in account changes before the dial", async () => {
     await addRecord("env-1");
-    entitlement.mockRejectedValue(
-      new Error("Remote access requires an active Synara Alto subscription"),
+    let reads = 0;
+    const ssh = runtime(async () =>
+      reads++ === 0 ? binding : { ...binding, userId: "someone-else" },
     );
-    const ssh = runtime();
 
     await expect(
       ssh.dial("ssh:env-1", {} as never, AbortSignal.timeout(1_000), {
         start: true,
         onEntitlementLost: () => {},
       }),
-    ).rejects.toThrow("Alto");
+    ).rejects.toThrow("account changed");
     expect(bootstrap.ensureSshHost).not.toHaveBeenCalled();
     expect(bootstrap.readSshCapability).not.toHaveBeenCalled();
   });
@@ -182,18 +179,4 @@ it("keeps a forgotten host forgotten if the queued upgrade finishes", async () =
   expect(bootstrap.copySshRuntime.mock.calls[0]?.[0].signal.aborted).toBe(true);
   await copy.promise;
   expect(await ssh.listDesired()).toEqual([]);
-});
-
-it("checks Alto again on the next dial after a previous approval", async () => {
-  await addRecord("env-1");
-  const ssh = runtime();
-  await ssh.requireEntitlement(binding);
-  entitlement.mockRejectedValue(new Error("Alto expired"));
-  await expect(
-    ssh.dial("ssh:env-1", {} as never, AbortSignal.timeout(1000), {
-      start: true,
-      onEntitlementLost: () => {},
-    }),
-  ).rejects.toThrow("Alto expired");
-  expect(bootstrap.ensureSshHost).not.toHaveBeenCalled();
 });

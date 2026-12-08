@@ -405,11 +405,9 @@ Hubs, Tasks, Inbox, Auto-fix CI, Oh My Pi, the rail sidebar layout, and message
 trail sound are available in both apps.
 
 Synara Design (the canvas, `design-canvas`) ships in Stable and Beta and is no longer on the
-list. It is not a flavor gate: in both apps the server unlocks it for a signed-in account with
-Synara Alto (Pro) and refuses every canvas RPC, stream, store write and agent tool otherwise; the web
-keeps the Synara Design entry and shows Upgrade to Alto (Pro). Development and non-desktop hosts
-may opt in with `SYNARA_DESIGN_CANVAS=1`. Each app keeps its canvases in its own data home. See
-[Synara Design](docs/design-canvas.md#access-synara-alto-pro).
+list. It is not a flavor gate: the server follows the `design` lean feature flag and refuses
+every canvas RPC, stream, store write and agent tool while it is off. Each app keeps its
+canvases in its own data home. See [Synara Design](docs/design-canvas.md#access).
 
 Hubs became available in Stable 1.0.2. The same shared policy enables the Hub
 APIs, Library, coordinator wakes, monitoring, check-ins, completion evaluations,
@@ -472,7 +470,7 @@ Stable and Remote enable account profiles and aggregate usage sync for signed-in
 accounts by default; `SYNARA_ACCOUNT_PROFILE_SYNC=0` disables the feature. Beta and
 generic builds retain the server opt-in `SYNARA_ACCOUNT_PROFILE_SYNC=1`. The UI reads
 the server capability. New profiles remain private; publication is a separate
-explicit choice and the account API enforces Alto access when configured.
+explicit choice.
 See the [profiles trial guide](apps/profiles/README.md).
 
 `pull-request-auto-fix` enables the opt-in **Auto-fix CI** action in a pull

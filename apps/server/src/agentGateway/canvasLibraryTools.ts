@@ -14,7 +14,7 @@ import {
   CanvasResourceUpdateInput,
   DESIGN_CANVAS_MAX_LAYERS,
   DESIGN_CANVAS_MAX_SOURCE_BYTES,
-  DESIGN_CANVAS_PRO_REQUIRED_MESSAGE,
+  DESIGN_CANVAS_UNAVAILABLE_MESSAGE,
   DesignFrameId,
   DesignLayerId,
   ThreadId,
@@ -543,13 +543,13 @@ export function canvasTurnEndedThread(event: OrchestrationEvent): ThreadId | nul
 }
 
 /**
- * Without Synara Pro (or the development opt-in) agents are not offered the canvas tools,
+ * When the design canvas is off in this build agents are not offered the canvas tools,
  * and a call by name answers with the stable refusal instead of running.
  */
 export const designCanvasToolRefusal = (): GatewayToolError | null =>
   isDesignCanvasEnabled()
     ? null
-    : new GatewayToolError("pro_required", DESIGN_CANVAS_PRO_REQUIRED_MESSAGE);
+    : new GatewayToolError("design_unavailable", DESIGN_CANVAS_UNAVAILABLE_MESSAGE);
 
 /** Clears the activity a thread's agent left on canvases once its turn has ended. */
 export const endCanvasAgentTurn = (stateDir: string, threadId: ThreadId): number =>

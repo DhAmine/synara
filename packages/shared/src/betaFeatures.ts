@@ -62,7 +62,7 @@ export const NATIVE_EDITOR_BETA_FEATURE = "native-editor";
 /**
  * Canvas (Stable and Beta): the design canvas destination, its chat cards and side pane, the
  * `canvas.*` RPCs, the `synara_*canvas*` agent tools and the per-turn canvas context. Not a
- * flavor gate: the server unlocks it per signed-in account with Synara Pro (see
+ * flavor gate: the server enables it when the build does (see
  * `apps/server/src/designCanvasAccess.ts`).
  */
 export const DESIGN_CANVAS_BETA_FEATURE = "design-canvas";

@@ -78,17 +78,17 @@ describe("SSH host management without a host link (ADR 0017)", () => {
     expect(order).toEqual(["entitlement", "copy", "add"]);
   });
 
-  it("stops before touching the host when the account has no remote entitlement", async () => {
+  it("stops before touching the host when the signed-in account changed", async () => {
     const { manage, sshHosts } = harness();
     sshHosts.requireEntitlement.mockRejectedValue(
-      new Error("Remote access requires an active Synara Alto subscription"),
+      new Error("The signed-in account changed during SSH setup."),
     );
     await expect(manage({ operation: "add-ssh-host", alias: "sandbox" }, signal())).rejects.toThrow(
-      "Alto",
+      "account changed",
     );
     await expect(
       manage({ operation: "copy-ssh-runtime", alias: "sandbox" }, signal()),
-    ).rejects.toThrow("Alto");
+    ).rejects.toThrow("account changed");
     expect(mocks.copySshRuntime).not.toHaveBeenCalled();
     expect(sshHosts.add).not.toHaveBeenCalled();
   });

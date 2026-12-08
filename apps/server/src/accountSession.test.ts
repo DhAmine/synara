@@ -20,8 +20,6 @@ import {
 } from "./accountAuth.ts";
 import { createAccountSession } from "./accountSession.ts";
 import { registerAccountUsageReporterNudge } from "./accountUsageReporterRegistry.ts";
-import { registerRemoteAccessGrantedWake } from "./hostConnectivitySignals.ts";
-import type { AccountBillingStatus } from "@synara/contracts";
 import { SYNARA_PRODUCTION_BUNDLE_ID } from "@synara/shared/desktopIdentity";
 import { generateAndPersistHostIdentity, readHostIdentity } from "./hostIdentity";
 import { importSPKI, jwtVerify } from "jose";
@@ -54,127 +52,6 @@ const ACCOUNT_URL = "https://accounts.example.com";
 const CLIENT_ID = "client_01ABC";
 const WORKOS_API_URL = "https://api.workos.example";
 const ORGANIZATION = { id: "org_1", name: "Personal — ada@example.com" };
-
-describe("billing account scope", () => {
-  const billing: AccountBillingStatus = {
-    provider: "polar",
-    environment: "sandbox",
-    available: false,
-    access: "none",
-    subscriptionStatus: null,
-    validUntil: null,
-    cancelAtPeriodEnd: false,
-    checkedAt: null,
-    plans: [],
-    canCheckout: false,
-    canManage: false,
-  };
-
-  it("does not return a billing response after another renderer changes the account", async () => {
-    const baseDir = makeBaseDir();
-    await writeAccountCredentials(baseDir, credentials({ userId: "user_1" }));
-    const client = makeClient({
-      billingStatus: async () => {
-        await writeAccountCredentials(
-          baseDir,
-          credentials({ userId: "user_2", accessToken: "access-2", refreshToken: "refresh-2" }),
-        );
-        return billing;
-      },
-    });
-    await expect(
-      createAccountSession({ baseDir, accountUrl: ACCOUNT_URL, client }).billingStatus(),
-    ).rejects.toBeInstanceOf(WorkspaceAccessChangedError);
-    expect((await readAccountFile(baseDir))?.userId).toBe("user_2");
-  });
-
-  it("lifts a registration refusal when access becomes granted, not on every granted read", async () => {
-    vi.stubEnv("SYNARA_REMOTE_CONNECTIONS", "1");
-    const baseDir = makeBaseDir();
-    await writeAccountCredentials(baseDir, credentials({ userId: "user_1" }));
-    const registerDevice = vi.fn(() =>
-      Promise.reject(
-        new AccountApiError({ code: "not_host_owner", status: 403, message: "Refused" }),
-      ),
-    );
-    const session = createAccountSession({
-      baseDir,
-      accountUrl: ACCOUNT_URL,
-      client: makeClient({
-        me: async () => meResponse(),
-        registerDevice,
-        startHostLink: accountServiceUnavailable,
-        billingStatus: async () => ({ ...billing, access: "granted" as const }),
-      }),
-    });
-    await session.status();
-    expect(registerDevice).toHaveBeenCalledOnce();
-
-    await session.billingStatus();
-    await session.status();
-    expect(registerDevice).toHaveBeenCalledTimes(2);
-
-    // Still granted, still refused for another reason: the backoff holds.
-    await session.billingStatus();
-    await session.status();
-    expect(registerDevice).toHaveBeenCalledTimes(2);
-  });
-
-  it.each([
-    ["granted", 1],
-    ["none", 0],
-  ] as const)(
-    "lets a refused host retry only when a billing read says %s access",
-    async (access, wakes) => {
-      const baseDir = makeBaseDir();
-      await writeAccountCredentials(baseDir, credentials({ userId: "user_1" }));
-      const wake = vi.fn();
-      registerRemoteAccessGrantedWake(wake);
-      try {
-        const client = makeClient({ billingStatus: async () => ({ ...billing, access }) });
-        await expect(
-          createAccountSession({ baseDir, accountUrl: ACCOUNT_URL, client }).billingStatus(),
-        ).resolves.toMatchObject({ access });
-        expect(wake).toHaveBeenCalledTimes(wakes);
-      } finally {
-        registerRemoteAccessGrantedWake(undefined);
-      }
-    },
-  );
-
-  it.each([
-    { change: "host enrollment", userId: "user_1", linkHost: true },
-    { change: "legacy user backfill", userId: undefined, linkHost: false },
-  ])("opens checkout across token renewal and $change", async ({ userId, linkHost }) => {
-    const baseDir = makeBaseDir();
-    const stored = credentials({ userId });
-    await writeAccountCredentials(baseDir, stored);
-    const redirect = {
-      environment: "sandbox" as const,
-      url: "https://sandbox.polar.sh/checkout/test",
-    };
-    const client = makeClient({
-      async billingCheckout(token) {
-        if (token === "access-1") {
-          // Enrollment completes while checkout is waiting for its first response.
-          if (linkHost) await writeAccountCredentials(baseDir, { ...stored, ...linkedHostFields });
-          throw new AccountApiError({ code: "unauthorized", status: 401, message: "Expired" });
-        }
-        expect(token).toBe("access-2");
-        return redirect;
-      },
-      refreshAccessToken: async () => ({
-        accessToken: "access-2",
-        refreshToken: "refresh-2",
-        user: { id: "user_1", email: "ada@example.com" },
-      }),
-    });
-
-    await expect(
-      sessionFor(baseDir, client).billingCheckout({ interval: "year" }),
-    ).resolves.toEqual(redirect);
-  });
-});
 
 function unimplemented(name: string) {
   return () => Promise.reject(new Error(`${name} should not be called`));

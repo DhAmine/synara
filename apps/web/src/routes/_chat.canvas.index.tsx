@@ -1,7 +1,7 @@
 import { LEAN_FEATURES } from "@synara/shared/leanFeatures";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import CanvasLibraryView from "~/components/canvas/CanvasLibraryView";
-import { CanvasRouteGate } from "~/components/canvas/CanvasProLocked";
+import { CanvasRouteGate } from "~/components/canvas/CanvasAccessGate";
 
 export const Route = createFileRoute("/_chat/canvas/")({
   // Lean fork: Synara Design switched off at build time; deep links go home.
@@ -11,7 +11,7 @@ export const Route = createFileRoute("/_chat/canvas/")({
   component: CanvasLibraryRoute,
 });
 
-/** Without Synara Pro the library is not mounted: the host refuses it, so it shows locked. */
+/** The library mounts only while the host serves the canvas. */
 function CanvasLibraryRoute() {
   return (
     <CanvasRouteGate>

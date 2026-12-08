@@ -97,10 +97,9 @@ export function CanvasTurnCard({
         : updated
           ? t("workspace:canvasTurnUpdated", { count: updated })
           : null;
-  // Without Synara Pro nothing of the work is read: the card keeps its title, says why, and
-  // Open shows the locked view beside the chat.
+  // While the host refuses the canvas nothing of the work is read: the card keeps its title.
   const summary = connection.locked
-    ? t("workspace:canvasProRequired")
+    ? ""
     : activity?.restoredAt
       ? t("workspace:canvasTurnRestored")
       : [change, page?.title].filter(Boolean).join(" · ");

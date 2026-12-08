@@ -431,21 +431,21 @@ describe("remote authorization lease", () => {
       await poll.done;
     }
   });
-  it("lets billing outages expire the existing lease without renewing or retiring trust", async () => {
+  it("lets account service outages expire the existing lease without renewing or retiring trust", async () => {
     // Polling uses node:timers/promises; control only the separate expiry interval.
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-    let billingAvailable = true;
+    let serviceAvailable = true;
     let clock = 10_000;
     const abort = new AbortController();
     const unavailable = vi.fn(async () => {});
     const refresh = vi.fn(async () => {
-      if (!billingAvailable)
+      if (!serviceAvailable)
         throw new AccountApiError({
           status: 503,
-          code: "billing_unavailable",
-          message: "Subscription verification is temporarily unavailable",
+          code: "internal_error",
+          message: "Authorization is temporarily unavailable",
         });
-      return { ...snapshot, remoteBillingEnforced: true };
+      return snapshot;
     });
     const poll = startRemoteAuthorization({
       refresh,
@@ -457,7 +457,7 @@ describe("remote authorization lease", () => {
     });
     try {
       await vi.waitFor(() => expect(poll.available()).toBe(true));
-      billingAvailable = false;
+      serviceAvailable = false;
       const pollsBeforeOutage = refresh.mock.calls.length;
       await vi.waitFor(() =>
         expect(refresh.mock.calls.length).toBeGreaterThan(pollsBeforeOutage + 1),
@@ -471,7 +471,7 @@ describe("remote authorization lease", () => {
       expect(unavailable).toHaveBeenCalledExactlyOnceWith(false);
       expect(unavailable).not.toHaveBeenCalledWith(true);
 
-      billingAvailable = true;
+      serviceAvailable = true;
       await vi.waitFor(() => expect(poll.available()).toBe(true));
       expect(unavailable).not.toHaveBeenCalledWith(true);
     } finally {
@@ -479,16 +479,16 @@ describe("remote authorization lease", () => {
       await poll.done;
     }
   });
-  it("expires a paid lease during an outage even when the wall clock moves backwards", async () => {
+  it("expires a lease during an outage even when the wall clock moves backwards", async () => {
     // Polls retain real promise timers; only lease expiry and monotonic time are controlled.
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
     let clock = 10_000;
-    let billingAvailable = true;
+    let serviceAvailable = true;
     const abort = new AbortController();
     const unavailable = vi.fn(async () => {});
     const refresh = vi.fn(async () => {
-      if (!billingAvailable) throw new Error("Account API temporarily unavailable");
-      return { ...snapshot, remoteBillingEnforced: true };
+      if (!serviceAvailable) throw new Error("Account API temporarily unavailable");
+      return snapshot;
     });
     const poll = startRemoteAuthorization({
       refresh,
@@ -499,75 +499,27 @@ describe("remote authorization lease", () => {
       pollIntervalMs: 1,
     });
     try {
-      await vi.waitFor(() => expect(poll.paidAvailable()).toBe(true));
-      billingAvailable = false;
+      await vi.waitFor(() => expect(poll.available()).toBe(true));
+      serviceAvailable = false;
       const beforeOutage = refresh.mock.calls.length;
       await vi.waitFor(() => expect(refresh.mock.calls.length).toBeGreaterThan(beforeOutage + 1));
       clock -= 60 * 60_000;
       await vi.advanceTimersByTimeAsync(REMOTE_AUTHORIZATION_LEASE_MS - 1_000);
-      expect(poll.paidAvailable()).toBe(true);
+      expect(poll.available()).toBe(true);
       await vi.advanceTimersByTimeAsync(1_000);
       expect(poll.available()).toBe(false);
-      expect(poll.paidAvailable()).toBe(false);
       // Existing sockets close on the next one-second expiry sweep.
       await vi.advanceTimersByTimeAsync(1_000);
       expect(unavailable).toHaveBeenCalledExactlyOnceWith(false);
       expect(unavailable).not.toHaveBeenCalledWith(true);
-      billingAvailable = true;
-      await vi.waitFor(() => expect(poll.paidAvailable()).toBe(true));
+      serviceAvailable = true;
+      await vi.waitFor(() => expect(poll.available()).toBe(true));
       expect(unavailable).not.toHaveBeenCalledWith(true);
     } finally {
       abort.abort();
       await poll.done;
     }
   });
-  it.each([false, undefined] as const)(
-    "does not carry a %s billing-policy lease through an unverified paid cutover",
-    async (previousPolicy) => {
-      let billingUnavailable = false;
-      let confirmedPaid = false;
-      const abort = new AbortController();
-      const unavailable = vi.fn(async () => {});
-      const poll = startRemoteAuthorization({
-        refresh: async () => {
-          if (billingUnavailable)
-            throw new AccountApiError({
-              status: 503,
-              code: "billing_unavailable",
-              message: "Subscription verification is temporarily unavailable",
-            });
-          return {
-            ...snapshot,
-            ...(confirmedPaid
-              ? { remoteBillingEnforced: true }
-              : previousPolicy === undefined
-                ? {}
-                : { remoteBillingEnforced: previousPolicy }),
-          };
-        },
-        apply: async () => {},
-        unavailable,
-        signal: abort.signal,
-        now: () => 10_000,
-        pollIntervalMs: 1,
-      });
-      try {
-        await vi.waitFor(() => expect(poll.available()).toBe(true));
-        billingUnavailable = true;
-        await vi.waitFor(() => expect(unavailable).toHaveBeenCalledWith(false));
-        // The clock did not advance: a former free-policy lease cannot grant paid access.
-        expect(poll.available()).toBe(false);
-        expect(unavailable).not.toHaveBeenCalledWith(true);
-
-        confirmedPaid = true;
-        billingUnavailable = false;
-        await vi.waitFor(() => expect(poll.available()).toBe(true));
-      } finally {
-        abort.abort();
-        await poll.done;
-      }
-    },
-  );
   it("owner removal closes admission at once and invalidates the scope once confirmed", async () => {
     let clock = 0;
     const calls: string[] = [];

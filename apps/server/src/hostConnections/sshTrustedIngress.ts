@@ -55,8 +55,6 @@ export interface SshTrustedIngressOptions {
 export async function startSshTrustedIngress(
   options: SshTrustedIngressOptions,
 ): Promise<() => Promise<void>> {
-  // Alto for SSH hosts is enforced by the controlling desktop (ADR 0017).
-  const releaseAdmission = options.remoteSessions.registerControllerAttestedAdmission();
   const capability = async () =>
     (await readFile(options.capabilityFile, "utf8").catch(() => "")).trim();
   const authorize = async (header: string | undefined) => {
@@ -261,7 +259,6 @@ export async function startSshTrustedIngress(
     });
   });
   return async () => {
-    releaseAdmission();
     for (const socket of websocket.clients) socket.terminate();
     websocket.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));

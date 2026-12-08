@@ -1,7 +1,4 @@
 import {
-  AccountBillingStatus,
-  AccountBillingRedirect,
-  type AccountBillingCheckoutRequest,
   DeleteAccountResponse,
   type DeleteAccountRequest,
   RemoteTunnelResponse,
@@ -226,12 +223,6 @@ export interface RefreshAccessTokenOptions {
   organizationId?: string;
 }
 
-export const RemoteEntitlement = Schema.Struct({
-  admitted: Schema.Literal(true),
-  leaseSeconds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3_600 })),
-});
-export type RemoteEntitlement = typeof RemoteEntitlement.Type;
-
 export interface AccountClient {
   instance(): Promise<InstanceInfo>;
   /**
@@ -248,18 +239,6 @@ export interface AccountClient {
    */
   authenticateOtp(request: OtpAuthenticateRequest): Promise<AuthTokensResponse>;
   me(token: string): Promise<AccountMe>;
-  billingStatus(token: string): Promise<AccountBillingStatus>;
-  /**
-   * Whether this account may use remote access now (Alto when enforced, otherwise the beta
-   * allowlist). Desktop-managed SSH hosts never call the API, so their desktop asks (ADR 0017).
-   * Refusals reject with `subscription_required`, `billing_unavailable` or `not_host_owner`.
-   */
-  remoteEntitlement(token: string): Promise<RemoteEntitlement>;
-  billingCheckout(
-    token: string,
-    input: AccountBillingCheckoutRequest,
-  ): Promise<AccountBillingRedirect>;
-  billingPortal(token: string): Promise<AccountBillingRedirect>;
   deleteAccount(token: string, input: DeleteAccountRequest): Promise<void>;
   saveInboxRecap(token: string, request: SaveInboxRecapRequest): Promise<SavedInboxRecap>;
   /** Background upsert; respects deleted days instead of restoring them. */
@@ -627,39 +606,6 @@ export function createAccountClient(options: CreateAccountClientOptions): Accoun
           body: JSON.stringify(request),
         },
         AccountMeSchema,
-      );
-    },
-
-    billingStatus(token) {
-      return requestJson(
-        "/api/v1/billing/status",
-        { method: "GET", headers: authHeaders(token) },
-        AccountBillingStatus,
-      );
-    },
-    remoteEntitlement(token) {
-      return requestJson(
-        "/api/v1/remote/entitlement",
-        { method: "GET", headers: authHeaders(token) },
-        RemoteEntitlement,
-      );
-    },
-    billingCheckout(token, input) {
-      return requestJson(
-        "/api/v1/billing/checkout",
-        {
-          method: "POST",
-          headers: { ...authHeaders(token), "content-type": "application/json" },
-          body: JSON.stringify(input),
-        },
-        AccountBillingRedirect,
-      );
-    },
-    billingPortal(token) {
-      return requestJson(
-        "/api/v1/billing/portal",
-        { method: "POST", headers: authHeaders(token) },
-        AccountBillingRedirect,
       );
     },
 

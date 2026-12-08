@@ -112,7 +112,7 @@ import {
   openCanvasPaneForAgent,
   useCanvasPaneOpenRequests,
 } from "../canvas/canvasPane";
-import { CanvasDockPaneLocked } from "../canvas/CanvasProLocked";
+import { CanvasDockPaneGate } from "../canvas/CanvasAccessGate";
 import { useDesignCanvasAccess } from "../canvas/designCanvasAccess";
 import {
   selectFloatingBrowserRequested,
@@ -1132,15 +1132,9 @@ export function SingleChatSurface(props: {
       case "subagents":
         return <SubagentsDockPane hostThreadId={props.threadId} />;
       case "canvas":
-        // Without Synara Pro the pane shows the locked view; the canvas itself never mounts.
+        // Until the host serves the canvas the pane stays closable and the canvas never mounts.
         if (canvasAccess !== "granted")
-          return (
-            <CanvasDockPaneLocked
-              hostThreadId={props.threadId}
-              paneId={pane.id}
-              pending={canvasAccess === "pending"}
-            />
-          );
+          return <CanvasDockPaneGate hostThreadId={props.threadId} paneId={pane.id} />;
         return pane.canvasWorkId ? (
           <Suspense
             fallback={<PanelStateMessage>{t("workspace:designLoading")}</PanelStateMessage>}

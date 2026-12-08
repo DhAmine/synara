@@ -241,43 +241,35 @@ function mutationRequest(input: {
 }
 
 describe("authEffectRouteLayer", () => {
-  it.each([false, true])(
-    "preserves positive local upload-token precedence only when paid policy is enabled: %s",
-    async (enforced) => {
-      const remoteSessions = new RemoteSessionRegistry();
-      remoteSessions.setRemoteBillingEnforced(enforced);
-      const authenticateHttpRequest = vi.fn(() =>
-        Effect.fail(new AuthError({ message: "Remote authorization unavailable.", status: 503 })),
-      );
-      const config = {
-        host: "127.0.0.1",
-        authToken: "private-startup-token",
-        publicUrl: undefined,
-      } as ServerConfigShape;
-      await withAuthEffectServer(
-        config,
-        { ...makeServerAuth({ count: 0 }), authenticateHttpRequest },
-        async (serverOrigin) => {
-          const response = await fetch(
-            `${serverOrigin}${ATTACHMENT_UPLOAD_ROUTE_PATH}?token=private-startup-token`,
-            {
-              method: "POST",
-              headers: { Authorization: "Bearer stale-renderer-session" },
-            },
-          );
-          expect(response.status).toBe(enforced ? 400 : 503);
-          expect(await response.json()).toEqual({
-            error: enforced
-              ? "Attachment upload metadata is invalid."
-              : "Remote authorization unavailable.",
-          });
-          expect(authenticateHttpRequest).toHaveBeenCalledTimes(enforced ? 0 : 1);
-        },
-        binaryUploadEffectRouteLayer,
-        { remoteSessions },
-      );
-    },
-  );
+  it("authenticates an explicit bearer header even beside the local upload token", async () => {
+    const remoteSessions = new RemoteSessionRegistry();
+    const authenticateHttpRequest = vi.fn(() =>
+      Effect.fail(new AuthError({ message: "Remote authorization unavailable.", status: 503 })),
+    );
+    const config = {
+      host: "127.0.0.1",
+      authToken: "private-startup-token",
+      publicUrl: undefined,
+    } as ServerConfigShape;
+    await withAuthEffectServer(
+      config,
+      { ...makeServerAuth({ count: 0 }), authenticateHttpRequest },
+      async (serverOrigin) => {
+        const response = await fetch(
+          `${serverOrigin}${ATTACHMENT_UPLOAD_ROUTE_PATH}?token=private-startup-token`,
+          {
+            method: "POST",
+            headers: { Authorization: "Bearer stale-renderer-session" },
+          },
+        );
+        expect(response.status).toBe(503);
+        expect(await response.json()).toEqual({ error: "Remote authorization unavailable." });
+        expect(authenticateHttpRequest).toHaveBeenCalledTimes(1);
+      },
+      binaryUploadEffectRouteLayer,
+      { remoteSessions },
+    );
+  });
 
   it("rejects declared and chunked oversized bootstrap JSON before auth exchange", async () => {
     const sideEffects = { count: 0 };

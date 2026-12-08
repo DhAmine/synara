@@ -32,7 +32,7 @@ async function answerRender(event: Extract<CanvasStreamEvent, { type: "render" }
 
 /**
  * Whether this host serves canvases; subscribing is the event bridge's job alone. `locked`:
- * the host has the canvas but refuses it without Synara Pro (show the locked view).
+ * the host has the canvas but refuses it (the build turns it off).
  */
 export function useCanvasLibrary() {
   const access = useDesignCanvasAccess();
@@ -60,7 +60,7 @@ export function CanvasEventBridge() {
   const client = useQueryClient();
   const { supported, locked } = useCanvasLibrary();
   useEffect(() => {
-    // Without Pro nothing subscribes, and a pane an agent asked for earlier never opens.
+    // While locked nothing subscribes, and a pane an agent asked for earlier never opens.
     if (locked) useCanvasPaneRequestStore.getState().take();
     if (!supported) return;
     return ensureNativeApi().canvas.onEvent((event) => {

@@ -13,12 +13,11 @@ import {
 } from "@synara/contracts";
 import { DESIGN_HTML_TAGS } from "@synara/shared/designCanvasLayers";
 import { Effect } from "effect";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { setCanvasChatSelection } from "../canvasChatSelection";
 import { makeCanvasLibraryStore } from "../canvasLibraryStore";
 import { registerCanvasRenderClient, submitCanvasRender } from "../canvasRenderRequests";
 import { CANVAS_GUIDE_FIRST, CANVAS_PLACEHOLDER_TITLE } from "../canvasTurnContext";
-import { DESIGN_CANVAS_OPT_IN_ENV } from "../designCanvasAccess";
 import {
   CANVAS_GUIDE,
   CANVAS_GUIDE_ROW_EXAMPLE,
@@ -36,12 +35,7 @@ import { GatewayToolError, type ToolContext } from "./toolRuntime";
 
 const directories: string[] = [];
 const closers: Array<() => void> = [];
-// These tests exercise the canvas itself: the development opt-in stands in for Synara Pro.
-beforeEach(() => {
-  vi.stubEnv(DESIGN_CANVAS_OPT_IN_ENV, "1");
-});
 afterEach(async () => {
-  vi.unstubAllEnvs();
   closers.splice(0).forEach((close) => close());
   await Promise.all(
     directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })),

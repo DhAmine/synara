@@ -20,7 +20,6 @@ import { Effect } from "effect";
 import { toAccountWsRpcError, toSensitiveWsRpcError } from "./accountRpcErrors";
 import type { AccountSession } from "./accountSession";
 import type { OpenError } from "./open";
-import { observeAccountBillingStatus } from "./proEntitlementRegistry";
 import { requireOwnerRole } from "./wsOwnerOnly";
 
 export interface AccountRpcHandlerDeps {
@@ -70,28 +69,6 @@ export function makeAccountRpcHandlers({ accountSession, openBrowser }: AccountR
       ownerSensitiveAccountRpc(
         () => Effect.tryPromise(() => accountSession.status()),
         "Failed to read the account session",
-      ),
-    [WS_METHODS.accountBillingStatus]: () =>
-      ownerSensitiveAccountRpc(
-        () =>
-          Effect.tryPromise(() => accountSession.billingStatus()).pipe(
-            // A subscription Settings just read refreshes the server's Pro decision when
-            // they disagree (a checkout finished, a renewal lapsed); it never grants alone.
-            Effect.tap((status) => Effect.sync(() => observeAccountBillingStatus(status))),
-          ),
-        "Could not load the subscription",
-      ),
-    [WS_METHODS.accountBillingCheckout]: (
-      input: Parameters<AccountSession["billingCheckout"]>[0],
-    ) =>
-      ownerSensitiveAccountRpc(
-        () => Effect.tryPromise(() => accountSession.billingCheckout(input)),
-        "Could not open the test checkout",
-      ),
-    [WS_METHODS.accountBillingPortal]: () =>
-      ownerSensitiveAccountRpc(
-        () => Effect.tryPromise(() => accountSession.billingPortal()),
-        "Could not open subscription settings",
       ),
     // The send carries only the address — no credential — but shares the
     // sensitive mapping so no upstream cause can ride to the wire.

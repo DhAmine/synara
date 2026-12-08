@@ -8,11 +8,7 @@ Your computer runs the agents and stores workspace history and files. Connected 
 
 ## Accounts, providers and pairing
 
-When you use an account, the configured account service processes identity and profile information, workspace membership, approved devices and connection records. Hosted sign-in uses WorkOS; the hosted API and managed tunnels use Cloudflare. Your computer connects to your chosen AI providers using your existing provider accounts; those providers receive the prompts, attachments and context required for the work you request under their own terms. Device approval and account ownership are independent of subscription access.
-
-## Billing
-
-Where subscriptions are enabled, Polar is the merchant of record and processes checkout, customer, payment and tax information. Synara associates your account identifier and email with the billing customer and stores subscription identifiers, access status, billing periods and billing-event identifiers. Card details entered at checkout are handled by Polar and its payment processor, not by Synara's billing backend. Billing records are separate from optional analytics.
+When you use an account, the configured account service processes identity and profile information, workspace membership, approved devices and connection records. Hosted sign-in uses WorkOS; the hosted API and managed tunnels use Cloudflare. Your computer connects to your chosen AI providers using your existing provider accounts; those providers receive the prompts, attachments and context required for the work you request under their own terms.
 
 ## Usage sharing
 
@@ -20,4 +16,4 @@ When usage sharing is enabled and a receiver is configured, limited metadata can
 
 ## Your controls and contact
 
-You can revoke approved devices, sign out and request account deletion. These actions do not erase local project files or chat history on your computer. Turning off usage sharing clears unsent analytics on that installation; it cannot recall events already received. Billing providers may retain transaction records under their own legal obligations. For support or privacy requests, contact emandipietro@gmail.com. Self-hosted services may have their own privacy policies.
+You can revoke approved devices, sign out and request account deletion. These actions do not erase local project files or chat history on your computer. Turning off usage sharing clears unsent analytics on that installation; it cannot recall events already received. For support or privacy requests, contact emandipietro@gmail.com. Self-hosted services may have their own privacy policies.

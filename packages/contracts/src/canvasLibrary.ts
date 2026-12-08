@@ -17,11 +17,11 @@ import {
 
 export const CanvasId = DesignFrameId;
 /**
- * The stable refusal every canvas RPC, stream and agent tool answers without Synara Pro
- * (`WsRpcError.code` on the wire, the gateway error's message for agents).
+ * The stable refusal every canvas RPC, stream and agent tool answers when the design canvas
+ * is off in this build (`WsRpcError.code` on the wire, the gateway error's message for agents).
  */
-export const DESIGN_CANVAS_PRO_REQUIRED_CODE = "PRO_REQUIRED";
-export const DESIGN_CANVAS_PRO_REQUIRED_MESSAGE = "Synara Design requires Synara Alto (Pro).";
+export const DESIGN_CANVAS_UNAVAILABLE_CODE = "DESIGN_CANVAS_UNAVAILABLE";
+export const DESIGN_CANVAS_UNAVAILABLE_MESSAGE = "Synara Design is not available in this build.";
 /** The camera a new page starts with; a page still at it has never been placed. */
 export const CANVAS_DEFAULT_VIEWPORT: DesignViewport = { x: 64, y: 80, zoom: 0.5 };
 export const CANVAS_MAX_PAGES = 32;

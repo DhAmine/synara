@@ -85,7 +85,7 @@ describe("computer frame socket sink", () => {
 });
 
 describe("computer frame connection lifetime", () => {
-  it.each(["default", "lease", "expiry"] as const)(
+  it.each(["default", "session", "expiry"] as const)(
     "owns the real frame stream through %s authorization",
     async (mode) => {
       const wrapped = mode !== "default";
@@ -104,9 +104,6 @@ describe("computer frame connection lifetime", () => {
         : undefined;
       let sessions: SessionCredentialServiceShape | undefined;
       const registry = new RemoteSessionRegistry();
-      registry.setRemoteBillingEnforced(wrapped);
-      let available = true;
-      const releaseGuard = registry.registerAdmissionGuard({ available: () => available });
       const unsubscribe = vi.fn();
       let sink: FrameSink | undefined;
       let subscriptions = 0;
@@ -154,7 +151,6 @@ describe("computer frame connection lifetime", () => {
       });
       let server: http.Server | undefined;
       let client: WebSocket | undefined;
-      let refused: WebSocket | undefined;
       try {
         if (authRuntime)
           sessions = await authRuntime.runPromise(
@@ -210,59 +206,21 @@ describe("computer frame connection lifetime", () => {
           await sessionClosed;
           await vi.waitFor(() => expect(unsubscribe).toHaveBeenCalledOnce());
           expect(activeSink.isOpen()).toBe(false);
-          expect(registry.canAdmitRemoteSession()).toBe(true);
           expect(subscriptions).toBe(1);
           return;
         }
 
-        const closed = wrapped
-          ? once(client, "close", { signal: AbortSignal.timeout(2_000) })
-          : undefined;
-        available = false;
         registry.closeAll("Remote authorization unavailable");
-        if (closed) {
-          await closed;
-          await vi.waitFor(() => expect(unsubscribe).toHaveBeenCalledOnce());
-          expect(activeSink.isOpen()).toBe(false);
-
-          refused = new WebSocket(streamUrl, socketOptions);
-          const opened = vi.fn();
-          refused.on("open", opened);
-          refused.on("error", () => {});
-          const rejection = await once(refused, "unexpected-response", {
-            signal: AbortSignal.timeout(2_000),
-          });
-          const response = rejection[1] as http.IncomingMessage;
-          response.resume();
-          expect(response.statusCode).toBe(503);
-          expect(opened).not.toHaveBeenCalled();
-          expect(subscriptions).toBe(1);
-          refused.terminate();
-
-          available = true;
-          client = new WebSocket(streamUrl, socketOptions);
-          await once(client, "open", { signal: AbortSignal.timeout(2_000) });
-          await vi.waitFor(() => expect(subscriptions).toBe(2));
-          const recoveredFrame = once(client, "message", { signal: AbortSignal.timeout(2_000) });
-          sink!.send(Uint8Array.of(6, 7));
-          expect((await recoveredFrame)[0]).toEqual(Buffer.from([6, 7]));
-          const recoveredClosed = once(client, "close", { signal: AbortSignal.timeout(2_000) });
-          client.close();
-          await recoveredClosed;
-        } else {
-          const nextFrame = once(client, "message", { signal: AbortSignal.timeout(2_000) });
-          activeSink.send(Uint8Array.of(4, 5));
-          expect((await nextFrame)[0]).toEqual(Buffer.from([4, 5]));
-          const clientClosed = once(client, "close", { signal: AbortSignal.timeout(2_000) });
-          client.close();
-          await clientClosed;
-        }
-        await vi.waitFor(() => expect(unsubscribe).toHaveBeenCalledTimes(wrapped ? 2 : 1));
+        const nextFrame = once(client, "message", { signal: AbortSignal.timeout(2_000) });
+        activeSink.send(Uint8Array.of(4, 5));
+        expect((await nextFrame)[0]).toEqual(Buffer.from([4, 5]));
+        const clientClosed = once(client, "close", { signal: AbortSignal.timeout(2_000) });
+        client.close();
+        await clientClosed;
+        await vi.waitFor(() => expect(unsubscribe).toHaveBeenCalledOnce());
         expect(activeSink.isOpen()).toBe(false);
         expect(sink!.isOpen()).toBe(false);
       } finally {
-        releaseGuard();
-        refused?.terminate();
         client?.terminate();
         await Effect.runPromise(Scope.close(scope, Exit.void));
         await authRuntime?.dispose();

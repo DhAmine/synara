@@ -138,7 +138,6 @@ export function startRemoteAuthorization(options: {
   let admitted = false;
   // A pause, failure or denial was logged; the next lease logs the recovery.
   let interrupted = false;
-  let lastLeaseWasPaid = false;
   let lastFailure: string | undefined;
   let denial: { reason: string; since: number; count: number } | undefined;
   let checking: Promise<void> | undefined;
@@ -218,28 +217,20 @@ export function startRemoteAuthorization(options: {
           denial = undefined;
           validUntil = now() + REMOTE_AUTHORIZATION_LEASE_MS;
           monotonicValidUntil = performance.now() + REMOTE_AUTHORIZATION_LEASE_MS;
-          lastLeaseWasPaid = snapshot.remoteBillingEnforced === true;
           expired = false;
         }
       } catch (error) {
         if (options.signal.aborted) return;
-        const unverifiedPaidCutover =
-          error instanceof AccountApiError &&
-          error.status === 503 &&
-          error.code === "billing_unavailable" &&
-          !lastLeaseWasPaid;
         // Enrollment replies reuse the ownership code. Deny immediately,
         // but keep checking: enabling access must not require new device trust.
-        if (isRemoteAccessRefusal(error) || unverifiedPaidCutover) {
+        if (isRemoteAccessRefusal(error)) {
           // Only an authenticated, linked host gets this far.
           denial = undefined;
-          refused = !unverifiedPaidCutover;
+          refused = true;
           failed(
             error instanceof AccountApiError && error.code === "subscription_required"
               ? "the host owner's remote subscription is required"
-              : unverifiedPaidCutover
-                ? "a paid remote authorization has not been confirmed"
-                : "remote access is not enabled for this account",
+              : "remote access is not enabled for this account",
           );
           validUntil = 0;
           monotonicValidUntil = 0;
@@ -306,7 +297,6 @@ export function startRemoteAuthorization(options: {
   });
   return {
     available,
-    paidAvailable: () => lastLeaseWasPaid && available(),
     done,
     /**
      * Admission waits here first. Within one poll interval of the last check it

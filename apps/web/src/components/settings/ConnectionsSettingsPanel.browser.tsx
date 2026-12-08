@@ -6,7 +6,7 @@
 
 import "../../index.css";
 
-import type { AccountBillingStatus, AccountStatus, DesktopKeepAwakeState } from "@synara/contracts";
+import type { AccountStatus, DesktopKeepAwakeState } from "@synara/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, type CSSProperties } from "react";
 import { page } from "vitest/browser";
@@ -90,7 +90,6 @@ const fixture = vi.hoisted(() => {
   return {
     state,
     status,
-    billingStatus: vi.fn<() => Promise<AccountBillingStatus>>(),
     navigate: vi.fn(),
     confirm: vi.fn(async () => true),
     disconnect: vi.fn(async () => {}),
@@ -231,7 +230,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 }));
 vi.mock("~/nativeApi", async (importOriginal) => {
   const api = {
-    account: { status: async () => fixture.status, billingStatus: fixture.billingStatus },
+    account: { status: async () => fixture.status },
     dialogs: { confirm: fixture.confirm },
   };
   return {
@@ -354,7 +353,7 @@ const keepAwake = {
   setRemoteAccessAllowed: vi.fn(async () => keepAwake.state),
 };
 
-async function renderPanel({ strictMode = false, billingEnabled = false } = {}) {
+async function renderPanel({ strictMode = false } = {}) {
   await page.viewport(900, 1100);
   const queryClient = new QueryClient();
   const panel = (
@@ -364,7 +363,7 @@ async function renderPanel({ strictMode = false, billingEnabled = false } = {}) 
       style={{ "--color-text-accent": "#0169cc" } as CSSProperties}
     >
       <h1 className="mb-8 text-xl font-medium tracking-tight">Connections</h1>
-      <ConnectionsSettingsPanel active billingEnabled={billingEnabled} />
+      <ConnectionsSettingsPanel active />
     </div>
   );
   return render(
@@ -396,7 +395,6 @@ beforeEach(() => {
   fixture.state.revoked = [];
   fixture.state.connected = false;
   fixture.request.mockClear();
-  fixture.billingStatus.mockReset();
   fixture.navigate.mockClear();
   fixture.confirm.mockReset().mockResolvedValue(true);
   fixture.disconnect.mockClear();
@@ -742,47 +740,6 @@ describe("Connections settings", () => {
     await renderPanel();
     await expect.element(page.getByRole("switch", { name: "Allow connections" })).toBeChecked();
   });
-
-  it.each(["none", "granted"] as const)(
-    "offers the existing Subscription panel based on access (%s) while preserving pairing",
-    async (access) => {
-      fixture.billingStatus.mockResolvedValue({
-        provider: "polar",
-        environment: "production",
-        available: true,
-        access,
-        subscriptionStatus: access === "granted" ? "active" : null,
-        validUntil: null,
-        cancelAtPeriodEnd: false,
-        checkedAt: new Date().toISOString(),
-        canCheckout: access === "none",
-        canManage: access === "granted",
-        plans: [
-          { interval: "month", amountMinor: 999, currency: "USD" },
-          { interval: "year", amountMinor: 7999, currency: "USD" },
-        ],
-      });
-      await renderPanel({ billingEnabled: true });
-      await vi.waitFor(() => expect(fixture.billingStatus).toHaveBeenCalledOnce());
-      await expect.element(page.getByRole("button", { name: "Connect a device" })).toBeVisible();
-      if (access === "none") {
-        await expect.element(page.getByText("Synara Alto (Pro)", { exact: true })).toBeVisible();
-        await page.getByRole("button", { name: "View Alto plans" }).click();
-        expect(fixture.navigate).toHaveBeenCalledWith({
-          to: "/settings",
-          search: { section: "usage", target: "settings-synara-plan" },
-        });
-        expect(CREATE_CALLS()).toHaveLength(0);
-        await expect
-          .element(page.getByRole("button", { name: "Revoke access" }).first())
-          .toBeVisible();
-      } else {
-        await expect
-          .element(page.getByRole("button", { name: "View Alto plans" }))
-          .not.toBeInTheDocument();
-      }
-    },
-  );
 
   it("revokes a trusted device after confirmation", async () => {
     await renderPanel();

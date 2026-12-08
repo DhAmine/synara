@@ -1,7 +1,7 @@
 // FILE: sshHostRuntime.ts
 // Purpose: The desktop's view of the SSH hosts it manages (ADR 0017). It lists them from local
-//          records, dials each one over `ssh -W` with the host's SSH capability, checks Alto with
-//          the account API before every dial and while connected, starts or reuses the host's
+//          records, dials each one over `ssh -W` with the host's SSH capability, re-checks the
+//          signed-in account binding before every dial and while connected, starts or reuses the host's
 //          server, copies a newer runtime in the background after a desktop update, and
 //          restarts the host onto it when the user asks.
 // Layer: Desktop-managed SSH hosts (controller side)
@@ -95,7 +95,7 @@ export interface SshHostRuntime {
   readonly forget: (environmentId: string, signal: AbortSignal) => Promise<void>;
   readonly versions: () => Promise<readonly SshHostVersionStatus[]>;
   readonly restart: (hostId: string, signal: AbortSignal) => Promise<void>;
-  /** Fails unless the signed-in account may use remote access now. */
+  /** Fails unless the expected account is still the signed-in one. */
   readonly requireEntitlement: (expected: RemoteAccountBinding) => Promise<void>;
 }
 
@@ -103,7 +103,6 @@ export function makeSshHostRuntime(options: {
   readonly config: Pick<ServerConfigShape, "host" | "publicUrl" | "secretsDir" | "stateDir">;
   readonly desktopVersion: string;
   readonly readBinding: () => Promise<RemoteAccountBinding | undefined>;
-  readonly remoteEntitlement: () => Promise<{ readonly leaseSeconds: number }>;
   readonly upgradeDelayMs?: number;
   readonly entitlementRecheckMs?: number;
 }): SshHostRuntime {
@@ -152,11 +151,7 @@ export function makeSshHostRuntime(options: {
     if (!sameBinding(expected, await binding()))
       throw new RemoteHostTrustError("The signed-in account changed during SSH setup.");
   };
-  const requireEntitlement = async (expected: RemoteAccountBinding) => {
-    await assertBinding(expected);
-    await options.remoteEntitlement();
-    await assertBinding(expected);
-  };
+  const requireEntitlement = assertBinding;
 
   const upgradeLater = (current: SshHostRecord, scope: string) => {
     const key = recordKey(current);
@@ -250,7 +245,7 @@ export function makeSshHostRuntime(options: {
     route: SshHostRecord,
     onEntitlementLost: () => void,
   ): DialedSession => {
-    // Re-check Alto while connected; a refusal closes the session (ADR 0017).
+    // Re-check the account binding while connected; a change closes the session (ADR 0017).
     const recheck = setInterval(() => {
       void requireEntitlement(route.binding).catch(() => {
         if (opened.socket.readyState === WebSocket.OPEN) onEntitlementLost();

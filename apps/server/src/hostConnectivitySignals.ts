@@ -7,22 +7,7 @@
 // Nothing here authorizes anything. A signal only lets host connectivity run its
 // normal check sooner; that check still needs its own fresh account answer.
 
-let remoteAccessGranted: (() => void) | undefined;
 let hostAuthorizationNudge: (() => void) | undefined;
-
-/** The server program points this at its live supervisor's `wakeAfterRefusal`. */
-export function registerRemoteAccessGrantedWake(wake: (() => void) | undefined): void {
-  remoteAccessGranted = wake;
-}
-
-/** A billing read reported remote access as granted. Never throws. */
-export function noteRemoteAccessGranted(): void {
-  try {
-    remoteAccessGranted?.();
-  } catch {
-    // Billing reads must not fail because connectivity is unavailable.
-  }
-}
 
 /** Running host connectivity registers its authorization check; returns the unregister. */
 export function registerHostAuthorizationNudge(nudge: () => void): () => void {

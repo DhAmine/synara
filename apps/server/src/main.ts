@@ -3,9 +3,7 @@ import {
   requestLocalThreadHandoff,
   saveRemoteInvitation,
 } from "./remotePairing/cli";
-import { accountApiIssuer, accountStateDirectory, readAccountFile } from "./accountAuth";
-import { startRemoteBillingPolicy } from "./remoteBillingPolicy";
-import { DEFAULT_ACCOUNT_URL, resolveConfiguredAccountUrl } from "@synara/shared/account";
+import { accountStateDirectory } from "./accountAuth";
 import { HostConnectionRegistryService } from "./hostConnections/registry";
 import { observeControllerAccount } from "./hostConnections/accountObserver";
 import { RemoteDeviceTrustRepository } from "./persistence/Services/RemoteDeviceTrust";
@@ -93,7 +91,6 @@ import { startHostConnectivity } from "./hostConnectivity";
 import { startSshTrustedIngress } from "./hostConnections/sshTrustedIngress";
 import { ServerEnvironment } from "./environment/Services/ServerEnvironment";
 import { remoteTlsIdentityPath } from "./remoteTransport/certificates";
-import { registerRemoteAccessGrantedWake } from "./hostConnectivitySignals";
 import { superviseHostConnectivity } from "./hostConnectivitySupervisor";
 import { RemoteSessionRegistryService } from "./remoteSessions/sessionRegistry";
 import { OrchestrationEngineService } from "./orchestration/Services/OrchestrationEngine";
@@ -126,8 +123,6 @@ import { RecapStatsQuery } from "./recapStats";
 import { canvasTurnEndedThread, endCanvasAgentTurn } from "./agentGateway/canvasLibraryTools";
 import { isServerBetaFeatureEnabled } from "./betaFeatureGate";
 import { ACCOUNT_INBOX_BETA_FEATURE } from "@synara/shared/betaFeatures";
-import { accountProBillingSource, createProEntitlementMonitor } from "./proEntitlement";
-import { registerProEntitlement } from "./proEntitlementRegistry";
 import { fetchSynaraServerStatus, formatSynaraServerStatus } from "./serverStatusCli";
 import {
   embeddedMigrationRuntimeSourceDigest,
@@ -236,9 +231,6 @@ const CliEnvConfig = Config.all({
   ),
   allowInsecureRemote: optionalBooleanEnvironmentConfig("SYNARA_ALLOW_INSECURE_REMOTE"),
   noBrowser: optionalBooleanEnvironmentConfig("SYNARA_NO_BROWSER"),
-  remoteBillingPolicyRequired: optionalBooleanEnvironmentConfig(
-    "SYNARA_REMOTE_BILLING_POLICY_REQUIRED",
-  ),
   authToken: Config.string("SYNARA_AUTH_TOKEN").pipe(
     Config.option,
     Config.map(Option.getOrUndefined),
@@ -432,7 +424,6 @@ const ServerConfigLive = (input: CliInput) =>
         sshForwardPort,
         allowInsecureRemote,
         noBrowser,
-        remoteBillingPolicyRequired: env.remoteBillingPolicyRequired ?? false,
         authToken,
         desktopShutdownToken,
         migrationDivergenceConsent,
@@ -486,9 +477,6 @@ const makeServerProgram = (input: CliInput) =>
     yield* cliConfig.fixPath;
 
     const config = yield* ServerConfig;
-    const accountStateDir = accountStateDirectory(config.baseDir, config.devUrl);
-    const billingAuthority =
-      resolveConfiguredAccountUrl({ env: process.env }) ?? DEFAULT_ACCOUNT_URL;
     const sshCapabilityFile = process.env.SYNARA_SSH_CAPABILITY_FILE?.trim();
     const trustedSshIngress =
       process.env.SYNARA_SSH_TRUSTED_HOST === "1" &&
@@ -496,49 +484,6 @@ const makeServerProgram = (input: CliInput) =>
       config.sshForwardPort !== undefined
         ? { port: config.sshForwardPort, capabilityFile: sshCapabilityFile }
         : undefined;
-    const shouldStartRemoteBillingPolicy =
-      config.remoteBillingPolicyRequired === true ||
-      (!trustedSshIngress && !remoteConnectionsUnavailableReason(config.stateDir));
-    // Synara Pro (the design canvas): restore the last confirmation for the signed-in account
-    // from disk before serving it, then re-check the subscription in the background.
-    const proEntitlement = createProEntitlementMonitor({
-      stateDir: accountStateDir,
-      ...accountProBillingSource({ baseDir: config.baseDir, devUrl: config.devUrl }),
-    });
-    // Restore billing policy and Pro entitlement concurrently before opening HTTP;
-    // keep the account hint applied before startRemoteBillingPolicy starts polling.
-    const [policy] = yield* Effect.promise(() =>
-      Promise.all([
-        (async () => {
-          const storedAccount = await readAccountFile(accountStateDir);
-          remoteSessions.setRemoteBillingEnforced(
-            storedAccount?.remoteBillingPolicy?.apiIssuer === accountApiIssuer(billingAuthority) &&
-              storedAccount.remoteBillingPolicy.enforced === true,
-          );
-          if (!shouldStartRemoteBillingPolicy) return null;
-          return startRemoteBillingPolicy({
-            stateDir: accountStateDir,
-            accountUrl: billingAuthority,
-            required: config.remoteBillingPolicyRequired === true,
-            remoteSessions,
-            // Without an auth token, a loopback server lets each local request in
-            // only while the policy is off (isLegacyTokenAuthorized), so it keeps polling.
-            pollWhileIdle: !config.authToken && isLoopbackHost(config.host) && !config.publicUrl,
-          });
-        })(),
-        proEntitlement.start(),
-      ]),
-    );
-    if (policy) {
-      yield* Effect.addFinalizer(() => Effect.promise(() => policy.stop()));
-    }
-    registerProEntitlement(proEntitlement);
-    yield* Effect.addFinalizer(() =>
-      Effect.promise(async () => {
-        registerProEntitlement(undefined);
-        await proEntitlement.stop();
-      }),
-    );
     yield* Effect.sync(() => startServerMemoryDiagnostics({ mode: config.mode }));
     // Usage snapshots read local archives, and live usage reads call the provider, in
     // promises that no request owns. Stop them on shutdown, and refuse new ones from then
@@ -616,14 +561,7 @@ const makeServerProgram = (input: CliInput) =>
           ),
         ),
       );
-      // A billing read showing remote access granted lets a refused host retry its start.
-      registerRemoteAccessGrantedWake(hostConnectivity.wakeAfterRefusal);
-      yield* Effect.addFinalizer(() =>
-        Effect.promise(() => {
-          registerRemoteAccessGrantedWake(undefined);
-          return hostConnectivity.stop();
-        }),
-      );
+      yield* Effect.addFinalizer(() => Effect.promise(() => hostConnectivity.stop()));
     }
 
     const localUrl = `http://localhost:${config.port}`;

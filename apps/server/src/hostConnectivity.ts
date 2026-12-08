@@ -9,7 +9,6 @@ import {
   startRemoteAuthorization,
 } from "./cloudflare/authorization";
 import { reportReliabilityIssue } from "./reliability";
-import { recordRemoteBillingPolicyHint } from "./remoteBillingPolicy";
 import { registerHostAuthorizationNudge } from "./hostConnectivitySignals";
 import { accountStateDirectory } from "./accountAuth";
 import { createRemoteResourceGateway } from "./remoteTransport/resourceGateway";
@@ -20,7 +19,6 @@ import type { AuthControlPlaneShape } from "./auth/Services/AuthControlPlane";
 import type { RemoteDeviceTrustRepositoryShape } from "./persistence/Services/RemoteDeviceTrust";
 import { acceptRemotePairing } from "./remotePairing/gateway";
 
-import { AccountApiError } from "@synara/shared/account";
 import { createServerAccountClient } from "./accountHttp";
 import { WebSocketServer } from "ws";
 import {
@@ -39,7 +37,6 @@ import {
   accountApiIssuer,
   readAccountFile,
   refreshHostRegistration,
-  recordRemoteBillingPolicy,
   resolveEnvironmentId,
 } from "./accountAuth";
 import type { SessionCredentialServiceShape } from "./auth/Services/SessionCredentialService";
@@ -99,81 +96,26 @@ export async function startHostConnectivity(
       hostId: credentials.hostId!,
       keyGeneration: credentials.hostKeyGeneration!,
     });
-  // `requestedAt` is the monotonic start of the snapshot request that carried the policy.
-  const rememberBillingPolicy = async (enforced: boolean, requestedAt: number) => {
-    const saved = await recordRemoteBillingPolicy(
-      accountStateDirectory(options.config.baseDir, options.config.devUrl),
-      {
-        accountUrl: credentials.accountUrl,
-        hostId: credentials.hostId!,
-        ownerUserId: credentials.hostOwnerUserId!,
-      },
-      enforced,
-    );
-    if (!saved) throw new Error("The linked host changed during remote authorization");
-    // Fence older public OFF replies as soon as this still-current host proves paid policy.
-    if (enforced) {
-      options.remoteSessions.setRemoteBillingEnforced(true);
-      if (!options.remoteSessions.canAdmitRemoteSession())
-        options.remoteSessions.closeAll("Remote billing policy requires authorization");
-    }
-    // The snapshot carries the deployment flag the public policy reads, so the
-    // running policy adopts it instead of asking for it again.
-    await recordRemoteBillingPolicyHint(
-      accountStateDirectory(options.config.baseDir, options.config.devUrl),
-      credentials.accountUrl,
-      enforced,
-      undefined,
-      requestedAt,
-    );
-    if (!enforced) options.remoteSessions.setRemoteBillingEnforced(false);
-  };
   /**
    * The poll and admission paths bound each request and retry a stalled one
    * once (`requestAuthorizationSnapshot`); the startup read keeps the client's
    * general bound. Every attempt mints its own proof.
    */
   const readAuthorization = async (signal?: AbortSignal) => {
-    let requestedAt = performance.now();
-    const request = (attemptSignal?: AbortSignal) => {
-      requestedAt = performance.now();
-      return hostProof().then((proof) =>
+    const request = (attemptSignal?: AbortSignal) =>
+      hostProof().then((proof) =>
         client.getHostAuthorization(proof, credentials.hostId!, attemptSignal),
       );
-    };
     try {
-      const authorization = await (signal
-        ? requestAuthorizationSnapshot(request, { signal })
-        : request());
-      if (typeof authorization.remoteBillingEnforced === "boolean")
-        await rememberBillingPolicy(authorization.remoteBillingEnforced, requestedAt);
-      else {
-        // Never the admission gate here: this runs inside the authorization check it waits on.
-        await options.remoteSessions.prepareBillingPolicy();
-        if (options.remoteSessions.remoteBillingEnforced)
-          throw new Error("The account service did not confirm the commercial policy");
-      }
-      return authorization;
+      return await (signal ? requestAuthorizationSnapshot(request, { signal }) : request());
     } catch (error) {
       // Startup and the poll share this read; a stop is not a failure.
       if (!signal?.aborted) reportReliabilityIssue(authorizationFailureCode(error));
-      if (
-        error instanceof AccountApiError &&
-        ((error.status === 403 && error.code === "subscription_required") ||
-          (error.status === 503 && error.code === "billing_unavailable"))
-      )
-        await rememberBillingPolicy(true, requestedAt);
       throw error;
     }
   };
-  // Learn policy before TLS/connector setup can fail. This is not an admission lease.
-  try {
-    await readAuthorization();
-  } catch (error) {
-    if (options.remoteSessions.remoteBillingEnforced)
-      options.remoteSessions.closeAll("Remote authorization unavailable");
-    throw error;
-  }
+  // Check authorization before TLS/connector setup can fail. This is not an admission lease.
+  await readAuthorization();
   // Startup cannot silently replace a missing root. Only local pairing initializes it.
   const tlsIdentity = await loadRemoteTlsIdentity(
     remoteTlsIdentityPath(options.config.secretsDir),
@@ -272,14 +214,7 @@ export async function startHostConnectivity(
   });
   const controller = new AbortController();
   const stops: Array<() => void | Promise<void>> = [];
-  let paidAdmissionAvailable = () => false;
-  stops.push(
-    remoteSessions.registerAdmissionGuard({
-      authority: accountApiIssuer(credentials.accountUrl),
-      available: () => paidAdmissionAvailable(),
-      prepare: () => ensureAdmission(),
-    }),
-  );
+  stops.push(remoteSessions.registerAdmissionGuard({ prepare: () => ensureAdmission() }));
   let finishSetup!: () => void;
   const setupDone = new Promise<void>((resolve) => {
     finishSetup = resolve;
@@ -415,13 +350,10 @@ export async function startHostConnectivity(
       active: () => remoteSessions.remoteConnectionsOpen,
       log: (message) => console.warn(`[synara] ${message}`),
     });
-    paidAdmissionAvailable = authorizationPoll.paidAvailable;
     ensureAdmission = authorizationPoll.ensureFresh;
     stops.push(remoteSessions.onRemoteConnectionOpened(authorizationPoll.wake));
     stops.push(registerHostAuthorizationNudge(authorizationPoll.checkSoon));
-    admissionAvailable = () =>
-      authorizationPoll.available() &&
-      (!remoteSessions.remoteBillingEnforced || remoteSessions.canAdmitRemoteSession());
+    admissionAvailable = () => authorizationPoll.available();
     stops.push(() => authorizationPoll.done);
     let connectorReady = false;
     const ingress = await startCloudflareIngress(

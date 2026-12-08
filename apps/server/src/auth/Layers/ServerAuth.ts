@@ -153,7 +153,7 @@ export const makeServerAuth = Effect.gen(function* () {
       Effect.flatMap((session) => requireRemoteSessionAdmission(remoteSessions, session)),
     );
 
-  // Identity introspection must not turn a commercial lease refusal into sign-out.
+  // Identity introspection must not turn an admission refusal into sign-out.
   const getSessionState: ServerAuthShape["getSessionState"] = (request) =>
     verifyRequestIdentity(request).pipe(
       Effect.map(

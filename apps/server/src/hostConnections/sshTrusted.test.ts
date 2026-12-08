@@ -108,7 +108,6 @@ async function setup(
     config: { host: "127.0.0.1", publicUrl: undefined, secretsDir: dir, stateDir: dir },
     desktopVersion: "1.1.0",
     readBinding: async () => binding,
-    remoteEntitlement: async () => ({ leaseSeconds: 60 }),
   });
   return { ssh, capabilityFile, remoteSessions };
 }
@@ -141,7 +140,6 @@ describe("SSH-trusted host sessions", () => {
       expect.objectContaining({ role: "client", accessOrigin: "remote", subject: "ssh" }),
     ]);
     expect(remoteSessions.list()).toHaveLength(1);
-    expect(remoteSessions.canAdmitRemoteSession()).toBe(true);
     const echoed = new Promise<string>((resolve) =>
       session.socket.once("message", (data) => resolve(data.toString())),
     );

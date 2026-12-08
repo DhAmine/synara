@@ -18,6 +18,8 @@ import {
   applyLocalAppSettingsPatch,
   appSettingsPatchToServerSettingsPatch,
   buildInitialServerSettingsMigrationPatch,
+  formatCustomAcpArgs,
+  parseCustomAcpArgs,
   DEFAULT_CHAT_FONT_SIZE_PX,
   DEFAULT_FOLLOW_UP_BEHAVIOR,
   DEFAULT_TERMINAL_FONT_SIZE_PX,
@@ -66,6 +68,32 @@ describe("retired interface language preference", () => {
       expect(settings).not.toHaveProperty("language");
       expect(settings.chatFontSizePx).toBe(15);
     }
+  });
+});
+
+describe("custom ACP agent settings", () => {
+  it("stores the command and space-separated arguments on the server", () => {
+    expect(
+      appSettingsPatchToServerSettingsPatch({
+        customAcpBinaryPath: "gemini",
+        customAcpArgs: "  --experimental-acp   --debug ",
+      }),
+    ).toEqual({
+      providers: { customAcp: { binaryPath: "gemini", args: ["--experimental-acp", "--debug"] } },
+    });
+    expect(parseCustomAcpArgs("")).toEqual([]);
+    expect(formatCustomAcpArgs(["acp", "--verbose"])).toBe("acp --verbose");
+  });
+
+  it("launches the default agent with its command and arguments", () => {
+    const decoded = Schema.decodeSync(AppSettingsSchema)({
+      customAcpBinaryPath: "goose",
+      customAcpArgs: "acp",
+    });
+    expect(getProviderStartOptions(decoded, "customAcp")?.customAcp).toEqual({
+      binaryPath: "goose",
+      args: ["acp"],
+    });
   });
 });
 
@@ -152,7 +180,8 @@ describe("server-backed provider enablement", () => {
           },
         },
       }),
-    ).toEqual(["opencode", "pi"]);
+      // The custom ACP agent ships disabled.
+    ).toEqual(["opencode", "pi", "customAcp"]);
   });
 
   it("keeps server-backed provider disablement out of local settings", () => {
@@ -210,7 +239,7 @@ describe("server-backed provider enablement", () => {
       },
     };
     const patch = appSettingsPatchToServerSettingsPatch(
-      { disabledProviders: ["opencode", "pi"] },
+      { disabledProviders: ["opencode", "pi", "customAcp"] },
       currentSettings,
     );
 
@@ -220,7 +249,7 @@ describe("server-backed provider enablement", () => {
   it("omits unchanged provider defaults from a reset patch", () => {
     const patch = appSettingsPatchToServerSettingsPatch(
       {
-        disabledProviders: [],
+        disabledProviders: getServerDisabledProviders(DEFAULT_SERVER_SETTINGS_VIEW),
         openCodeBinaryPath: DEFAULT_SERVER_SETTINGS_VIEW.providers.opencode.binaryPath,
       },
       DEFAULT_SERVER_SETTINGS_VIEW,
@@ -372,6 +401,7 @@ const customModels = (codex: string[]) => ({
   opencode: [],
   pi: [],
   omp: [],
+  customAcp: [],
 });
 
 describe("resolveAppModelSelection", () => {
@@ -1509,6 +1539,7 @@ describe("provider-indexed custom model settings", () => {
     customOpenCodeModels: ["openrouter/gpt-oss-120b"],
     customPiModels: ["anthropic/custom-pi"],
     customOmpModels: [],
+    customAcpModels: [],
   } as const;
 
   it("stores default-instance custom models in the provider instance map", () => {
@@ -1660,6 +1691,7 @@ describe("provider-indexed custom model settings", () => {
       opencode: ["openrouter/gpt-oss-120b"],
       pi: ["anthropic/custom-pi"],
       omp: [],
+      customAcp: [],
     });
   });
 
@@ -1964,6 +1996,7 @@ describe("AppSettingsSchema", () => {
       customOpenCodeModels: [],
       customPiModels: [],
       customOmpModels: [],
+      customAcpModels: [],
     });
   });
 

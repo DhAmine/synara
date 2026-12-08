@@ -22,6 +22,7 @@ const ALL_PROVIDERS: ReadonlyArray<ProviderKind> = [
   "opencode",
   "omp",
   "pi",
+  "customAcp",
 ];
 
 describe("runtime mode compatibility", () => {
@@ -30,6 +31,15 @@ describe("runtime mode compatibility", () => {
     expect(providerSupportsAutoRuntimeMode("claudeAgent")).toBe(true);
     expect(providerSupportsAutoRuntimeMode("opencode")).toBe(false);
     expect(providerSupportsAutoRuntimeMode("cursor")).toBe(false);
+  });
+
+  it("keeps a custom ACP agent to Supervised and Full access", () => {
+    expect(providerSupportsRuntimeMode("customAcp", "auto")).toBe(false);
+    expect(providerSupportsRuntimeMode("customAcp", "auto-accept-edits")).toBe(false);
+    expect(normalizeRuntimeModeForProvider("auto-accept-edits", "customAcp")).toBe(
+      "approval-required",
+    );
+    expect(normalizeRuntimeModeForProvider("auto", "customAcp")).toBe("approval-required");
   });
 
   it("normalizes only unsupported Auto selections", () => {

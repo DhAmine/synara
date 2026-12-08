@@ -48,7 +48,7 @@ import {
   Stream,
 } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
-import { afterEach, expect, vi } from "vitest";
+import { afterEach, expect, type Mock, vi } from "vitest";
 import { AgentGatewayOperationRepositoryLive } from "../../agentGateway/Layers/AgentGatewayOperationRepository.ts";
 import { AgentGatewayOperationRepository } from "../../agentGateway/Services/AgentGatewayOperationRepository.ts";
 import {
@@ -75,12 +75,14 @@ import { DevinAdapter } from "../../provider/Services/DevinAdapter.ts";
 import { DroidAdapter } from "../../provider/Services/DroidAdapter.ts";
 import { GrokAdapter } from "../../provider/Services/GrokAdapter.ts";
 import { OmpAdapter } from "../../provider/Services/OmpAdapter.ts";
+import { CustomAcpAdapter } from "../../provider/Services/CustomAcpAdapter.ts";
 import { OpenCodeAdapter } from "../../provider/Services/OpenCodeAdapter.ts";
 import { PiAdapter } from "../../provider/Services/PiAdapter.ts";
 import { ProviderAdapterRegistryLive } from "../../provider/Layers/ProviderAdapterRegistry.ts";
 import { ProviderDiscoveryServiceLive } from "../../provider/Layers/ProviderDiscoveryService.ts";
 import { makeProviderServiceLive } from "../../provider/Layers/ProviderService.ts";
 import { ProviderSessionDirectoryLive } from "../../provider/Layers/ProviderSessionDirectory.ts";
+import { ProviderSessionDirectory } from "../../provider/Services/ProviderSessionDirectory.ts";
 import { ProviderSessionRuntimeRepositoryLive } from "../../persistence/Layers/ProviderSessionRuntime.ts";
 import { ProviderSessionRuntimeRepository } from "../../persistence/Services/ProviderSessionRuntime.ts";
 import { ServerSecretStore } from "../../auth/Services/ServerSecretStore.ts";
@@ -138,6 +140,18 @@ export const asEventId = (value: string): EventId => EventId.makeUnsafe(value);
 export const asMessageId = (value: string): MessageId => MessageId.makeUnsafe(value);
 export const asTurnId = (value: string): TurnId => TurnId.makeUnsafe(value);
 
+/** Named so declaration emit references it instead of expanding provider input types. */
+type ProviderServiceMethodKey = {
+  [K in keyof ProviderServiceShape]-?: NonNullable<ProviderServiceShape[K]> extends (
+    ...args: never[]
+  ) => unknown
+    ? K
+    : never;
+}[keyof ProviderServiceShape];
+export type ProviderServiceMock<K extends ProviderServiceMethodKey> = Mock<
+  Extract<NonNullable<ProviderServiceShape[K]>, (...args: never[]) => unknown>
+>;
+
 export function expiredCacheObservation(): ClaudeCacheObservation {
   return {
     nativeSessionId: "native-claude-session-1",
@@ -191,7 +205,10 @@ export function createRetainingRestartProviderServiceLayer(options?: {
   readonly serverSettings?: DeepPartial<ServerSettings>;
   readonly interruptFailure?: boolean;
   readonly onSendTurn?: (input: Parameters<ProviderServiceShape["sendTurn"]>[0]) => void;
-}) {
+}): Layer.Layer<
+  ProviderService | ProviderSessionDirectory | ProviderSessionRuntimeRepository,
+  unknown
+> {
   const unsupported = () => Effect.die(new Error("Unsupported adapter call in test"));
   const adapterFor = <P extends ProviderKind>(
     provider: P,
@@ -334,6 +351,7 @@ export function createRetainingRestartProviderServiceLayer(options?: {
         Layer.succeed(DroidAdapter, adapterFor("droid")),
         Layer.succeed(OpenCodeAdapter, adapterFor("opencode")),
         Layer.succeed(OmpAdapter, adapterFor("omp")),
+        Layer.succeed(CustomAcpAdapter, adapterFor("customAcp")),
         Layer.succeed(PiAdapter, adapterFor("pi")),
         settingsLayer,
       ),
@@ -457,14 +475,16 @@ export function useProviderCommandReactorHarness(options?: {
     const persistedResumeCursorProviders = new Map<ThreadId, ProviderSession["provider"]>();
     const pendingPriorTranscriptBootstraps = new Set<ThreadId>();
     const runtimeLifecycleGenerations = new Map<ThreadId, string>();
-    const listSessions = vi.fn<ProviderServiceShape["listSessions"]>(() =>
-      Effect.succeed(runtimeSessions),
-    );
+    const listSessions: ProviderServiceMock<"listSessions"> = vi.fn<
+      ProviderServiceShape["listSessions"]
+    >(() => Effect.succeed(runtimeSessions));
     const modelSelection = input?.threadModelSelection ?? {
       provider: "codex",
       model: "gpt-5-codex",
     };
-    const startSession = vi.fn<ProviderServiceShape["startSession"]>((_, input) => {
+    const startSession: ProviderServiceMock<"startSession"> = vi.fn<
+      ProviderServiceShape["startSession"]
+    >((_, input) => {
       const sessionIndex = nextSessionIndex++;
       const sessionModelSelection =
         typeof input === "object" && input !== null && "modelSelection" in input
@@ -507,7 +527,7 @@ export function useProviderCommandReactorHarness(options?: {
       runtimeLifecycleGenerations.set(threadId, `harness-session-${sessionIndex}`);
       return Effect.succeed(session);
     });
-    const startSessionWithOutcome = vi.fn<
+    const startSessionWithOutcome: ProviderServiceMock<"startSessionWithOutcome"> = vi.fn<
       NonNullable<ProviderServiceShape["startSessionWithOutcome"]>
     >((threadId, sessionInput, outcomeOptions) => {
       const persistedCursor =
@@ -549,26 +569,27 @@ export function useProviderCommandReactorHarness(options?: {
         }),
       );
     });
-    const completePriorTranscriptBootstrap = vi.fn<
-      NonNullable<ProviderServiceShape["completePriorTranscriptBootstrap"]>
-    >(({ threadId, expectedLifecycleGeneration }) =>
-      expectedLifecycleGeneration !== undefined &&
-      runtimeLifecycleGenerations.get(threadId) !== expectedLifecycleGeneration
-        ? Effect.fail(
-            new ProviderValidationError({
-              operation: "test.completePriorTranscriptBootstrap",
-              issue: "The accepted turn belongs to a replaced provider generation.",
-            }),
-          )
-        : Effect.sync(() => {
-            pendingPriorTranscriptBootstraps.delete(threadId);
-          }),
-    );
-    const sendTurn = vi.fn<ProviderServiceShape["sendTurn"]>((_: unknown) =>
-      Effect.succeed({
-        threadId: ThreadId.makeUnsafe("thread-1"),
-        turnId: asTurnId("turn-1"),
-      }),
+    const completePriorTranscriptBootstrap: ProviderServiceMock<"completePriorTranscriptBootstrap"> =
+      vi.fn<NonNullable<ProviderServiceShape["completePriorTranscriptBootstrap"]>>(
+        ({ threadId, expectedLifecycleGeneration }) =>
+          expectedLifecycleGeneration !== undefined &&
+          runtimeLifecycleGenerations.get(threadId) !== expectedLifecycleGeneration
+            ? Effect.fail(
+                new ProviderValidationError({
+                  operation: "test.completePriorTranscriptBootstrap",
+                  issue: "The accepted turn belongs to a replaced provider generation.",
+                }),
+              )
+            : Effect.sync(() => {
+                pendingPriorTranscriptBootstraps.delete(threadId);
+              }),
+      );
+    const sendTurn: ProviderServiceMock<"sendTurn"> = vi.fn<ProviderServiceShape["sendTurn"]>(
+      (_: unknown) =>
+        Effect.succeed({
+          threadId: ThreadId.makeUnsafe("thread-1"),
+          turnId: asTurnId("turn-1"),
+        }),
     );
     // Mirrors adapter behavior: the reactor consults live provider sessions
     // (status + activeTurnId) to decide whether a turn is genuinely running.
@@ -605,7 +626,7 @@ export function useProviderCommandReactorHarness(options?: {
         runtimeSessions.push(next);
       }
     };
-    const getRuntimeSessionStopTarget = vi.fn<
+    const getRuntimeSessionStopTarget: ProviderServiceMock<"getRuntimeSessionStopTarget"> = vi.fn<
       NonNullable<ProviderServiceShape["getRuntimeSessionStopTarget"]>
     >(({ threadId }) =>
       listSessions().pipe(
@@ -615,19 +636,24 @@ export function useProviderCommandReactorHarness(options?: {
         })),
       ),
     );
-    const steerTurn = vi.fn<ProviderServiceShape["steerTurn"]>((_: unknown) =>
-      Effect.succeed({
-        threadId: ThreadId.makeUnsafe("thread-1"),
-        turnId: asTurnId("turn-steer-1"),
-      }),
+    const steerTurn: ProviderServiceMock<"steerTurn"> = vi.fn<ProviderServiceShape["steerTurn"]>(
+      (_: unknown) =>
+        Effect.succeed({
+          threadId: ThreadId.makeUnsafe("thread-1"),
+          turnId: asTurnId("turn-steer-1"),
+        }),
     );
-    const startReview = vi.fn<ProviderServiceShape["startReview"]>((input) =>
+    const startReview: ProviderServiceMock<"startReview"> = vi.fn<
+      ProviderServiceShape["startReview"]
+    >((input) =>
       Effect.succeed({
         threadId: input.threadId,
         turnId: asTurnId("turn-review-1"),
       }),
     );
-    const forkThread = vi.fn<NonNullable<ProviderServiceShape["forkThread"]>>((forkInput) =>
+    const forkThread: ProviderServiceMock<"forkThread"> = vi.fn<
+      NonNullable<ProviderServiceShape["forkThread"]>
+    >((forkInput) =>
       Effect.sync(() => {
         const result = input?.forkThreadResult ?? null;
         const forkModelSelection = forkInput.modelSelection ?? modelSelection;
@@ -647,20 +673,31 @@ export function useProviderCommandReactorHarness(options?: {
       }),
     );
     const interruptTurn = vi.fn(input?.interruptTurn ?? ((_: unknown) => Effect.void));
-    const stopTask = vi.fn<ProviderServiceShape["stopTask"]>(() => Effect.void);
-    const backgroundTask = vi.fn<ProviderServiceShape["backgroundTask"]>(() => Effect.void);
-    const hasLiveRuntimeTasks = vi.fn<NonNullable<ProviderServiceShape["hasLiveRuntimeTasks"]>>(
-      () => Effect.succeed(false),
-    );
-    const getSessionAdditionalDirectories = vi.fn<
-      NonNullable<ProviderServiceShape["getSessionAdditionalDirectories"]>
-    >(() => Effect.succeed(undefined));
-    const steerSubagent = vi.fn<ProviderServiceShape["steerSubagent"]>(() => Effect.void);
-    const respondToRequest = vi.fn<ProviderServiceShape["respondToRequest"]>(() => Effect.void);
-    const respondToUserInput = vi.fn<ProviderServiceShape["respondToUserInput"]>(() => Effect.void);
-    const rollbackConversation = vi.fn<ProviderServiceShape["rollbackConversation"]>(
+    const stopTask: ProviderServiceMock<"stopTask"> = vi.fn<ProviderServiceShape["stopTask"]>(
       () => Effect.void,
     );
+    const backgroundTask: ProviderServiceMock<"backgroundTask"> = vi.fn<
+      ProviderServiceShape["backgroundTask"]
+    >(() => Effect.void);
+    const hasLiveRuntimeTasks: ProviderServiceMock<"hasLiveRuntimeTasks"> = vi.fn<
+      NonNullable<ProviderServiceShape["hasLiveRuntimeTasks"]>
+    >(() => Effect.succeed(false));
+    const getSessionAdditionalDirectories: ProviderServiceMock<"getSessionAdditionalDirectories"> =
+      vi.fn<NonNullable<ProviderServiceShape["getSessionAdditionalDirectories"]>>(() =>
+        Effect.succeed(undefined),
+      );
+    const steerSubagent: ProviderServiceMock<"steerSubagent"> = vi.fn<
+      ProviderServiceShape["steerSubagent"]
+    >(() => Effect.void);
+    const respondToRequest: ProviderServiceMock<"respondToRequest"> = vi.fn<
+      ProviderServiceShape["respondToRequest"]
+    >(() => Effect.void);
+    const respondToUserInput: ProviderServiceMock<"respondToUserInput"> = vi.fn<
+      ProviderServiceShape["respondToUserInput"]
+    >(() => Effect.void);
+    const rollbackConversation: ProviderServiceMock<"rollbackConversation"> = vi.fn<
+      ProviderServiceShape["rollbackConversation"]
+    >(() => Effect.void);
     const restoreCheckpoint = vi.fn<CheckpointStoreShape["restoreCheckpoint"]>(() =>
       Effect.succeed(true),
     );
@@ -697,23 +734,24 @@ export function useProviderCommandReactorHarness(options?: {
         pendingPriorTranscriptBootstraps.delete(threadId);
       }),
     );
-    const stopRuntimeSession = vi.fn<NonNullable<ProviderServiceShape["stopRuntimeSession"]>>(
-      (input) =>
-        Effect.sync(() => {
-          const threadId =
-            typeof input === "object" && input !== null && "threadId" in input
-              ? (input as { threadId?: ThreadId }).threadId
-              : undefined;
-          if (!threadId) {
-            return;
-          }
-          const index = runtimeSessions.findIndex((session) => session.threadId === threadId);
-          if (index >= 0) {
-            runtimeSessions.splice(index, 1);
-          }
-        }),
+    const stopRuntimeSession: ProviderServiceMock<"stopRuntimeSession"> = vi.fn<
+      NonNullable<ProviderServiceShape["stopRuntimeSession"]>
+    >((input) =>
+      Effect.sync(() => {
+        const threadId =
+          typeof input === "object" && input !== null && "threadId" in input
+            ? (input as { threadId?: ThreadId }).threadId
+            : undefined;
+        if (!threadId) {
+          return;
+        }
+        const index = runtimeSessions.findIndex((session) => session.threadId === threadId);
+        if (index >= 0) {
+          runtimeSessions.splice(index, 1);
+        }
+      }),
     );
-    const clearSessionResumeCursor = vi.fn<
+    const clearSessionResumeCursor: ProviderServiceMock<"clearSessionResumeCursor"> = vi.fn<
       NonNullable<ProviderServiceShape["clearSessionResumeCursor"]>
     >((input) =>
       Effect.sync(() => {

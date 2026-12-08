@@ -385,6 +385,9 @@ export function PluginLibrary(props?: {
   const piCapabilitiesQuery = useQuery(providerComposerCapabilitiesQueryOptions("pi"));
   const devinCapabilitiesQuery = useQuery(providerComposerCapabilitiesQueryOptions("devin"));
   const ompCapabilitiesQuery = useQuery(providerComposerCapabilitiesQueryOptions("omp"));
+  const customAcpCapabilitiesQuery = useQuery(
+    providerComposerCapabilitiesQueryOptions("customAcp"),
+  );
 
   const providerCapabilities: Record<ProviderKind, ProviderCapabilities> = {
     codex: {
@@ -426,6 +429,10 @@ export function PluginLibrary(props?: {
     omp: {
       plugins: supportsPluginDiscovery(ompCapabilitiesQuery.data),
       skills: supportsSkillDiscovery(ompCapabilitiesQuery.data),
+    },
+    customAcp: {
+      plugins: supportsPluginDiscovery(customAcpCapabilitiesQuery.data),
+      skills: supportsSkillDiscovery(customAcpCapabilitiesQuery.data),
     },
   };
 

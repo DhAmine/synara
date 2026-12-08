@@ -85,6 +85,7 @@ import { DroidAdapter } from "../Services/DroidAdapter.ts";
 import { GrokAdapter } from "../Services/GrokAdapter.ts";
 import { OpenCodeAdapter } from "../Services/OpenCodeAdapter.ts";
 import { OmpAdapter } from "../Services/OmpAdapter.ts";
+import { CustomAcpAdapter } from "../Services/CustomAcpAdapter.ts";
 import { PiAdapter } from "../Services/PiAdapter.ts";
 import { ProviderAdapterRegistryLive } from "./ProviderAdapterRegistry.ts";
 import { ProviderService } from "../Services/ProviderService.ts";
@@ -1927,6 +1928,7 @@ const makeRegistrySwitchLayer = (
         Layer.succeed(DroidAdapter, adapterFor("droid")),
         Layer.succeed(OpenCodeAdapter, adapterFor("opencode")),
         Layer.succeed(OmpAdapter, adapterFor("omp")),
+        Layer.succeed(CustomAcpAdapter, adapterFor("customAcp")),
         Layer.succeed(PiAdapter, adapterFor("pi")),
         settingsLayer,
       ),

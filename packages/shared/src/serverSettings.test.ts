@@ -65,6 +65,10 @@ describe("providerStartOptionsFromServerSettings", () => {
           binaryPath: "",
           agentDir: "",
         },
+        customAcp: {
+          ...DEFAULT_SERVER_SETTINGS.providers.customAcp,
+          binaryPath: "",
+        },
       },
     };
 

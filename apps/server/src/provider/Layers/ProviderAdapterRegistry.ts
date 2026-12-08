@@ -33,6 +33,7 @@ import { GrokAdapter } from "../Services/GrokAdapter.ts";
 import { OpenCodeAdapter } from "../Services/OpenCodeAdapter.ts";
 import { PiAdapter } from "../Services/PiAdapter.ts";
 import { OmpAdapter } from "../Services/OmpAdapter.ts";
+import { CustomAcpAdapter } from "../Services/CustomAcpAdapter.ts";
 import { AntigravityAdapter } from "../Services/AntigravityAdapter.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 
@@ -231,6 +232,7 @@ const makeProviderAdapterRegistry = (options?: ProviderAdapterRegistryLiveOption
             yield* OpenCodeAdapter,
             yield* OmpAdapter,
             yield* PiAdapter,
+            yield* CustomAcpAdapter,
           ];
 
     for (const adapter of adapters) {

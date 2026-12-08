@@ -155,7 +155,8 @@ export function ProviderAccountsList(props: {
     const pointsAtExistingFolder = Object.values(input.config).some(
       (value) => value.trim().length > 0,
     );
-    if (!pointsAtExistingFolder) {
+    // A custom ACP agent signs in with its own CLI, so there is no flow to start here.
+    if (!pointsAtExistingFolder && input.provider !== "customAcp") {
       void startSignIn({
         instanceId: input.instanceId as ProviderInstanceId,
         provider: input.provider,
@@ -286,23 +287,26 @@ export function ProviderAccountsList(props: {
       translateTitle={false}
       action={
         <div className="flex shrink-0 items-center gap-2">
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            onClick={importInstance}
-            disabled={typeof window === "undefined" || !window.desktopBridge}
-            title={
-              typeof window === "undefined" || !window.desktopBridge
-                ? t("settings:directoryImportIsAvailableInTheSynaraDesktopApp")
-                : t("settings:useAnExistingDirectoryAsANewAccountWithout", {
-                    value0: providerLabel,
-                  })
-            }
-          >
-            <FolderOpenIcon className="size-3.5" />
-            {t("settings:importDirectory")}
-          </Button>
+          {/* A custom ACP agent has no profile directory to import. */}
+          {provider === "customAcp" ? null : (
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              onClick={importInstance}
+              disabled={typeof window === "undefined" || !window.desktopBridge}
+              title={
+                typeof window === "undefined" || !window.desktopBridge
+                  ? t("settings:directoryImportIsAvailableInTheSynaraDesktopApp")
+                  : t("settings:useAnExistingDirectoryAsANewAccountWithout", {
+                      value0: providerLabel,
+                    })
+              }
+            >
+              <FolderOpenIcon className="size-3.5" />
+              {t("settings:importDirectory")}
+            </Button>
+          )}
           <Button type="button" size="xs" variant="outline" onClick={() => setAddDialogOpen(true)}>
             <PlusIcon className="size-3.5" />
             {t("settings:addAccount")}

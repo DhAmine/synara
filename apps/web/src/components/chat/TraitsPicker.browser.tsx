@@ -53,6 +53,7 @@ function ClaudeTraitsPickerHarness(props: {
       opencode: [],
       pi: [],
       omp: [],
+      customAcp: [],
     },
   });
   const handlePromptChange = (nextPrompt: string) => {
@@ -627,6 +628,7 @@ function OpenCodeTraitsPickerHarness(props: {
       opencode: [],
       pi: [],
       omp: [],
+      customAcp: [],
     },
   });
   const handlePromptChange = (nextPrompt: string) => {

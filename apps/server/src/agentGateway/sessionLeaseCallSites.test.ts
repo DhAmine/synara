@@ -36,6 +36,7 @@ const LEASE_SITES: readonly LeaseSiteExpectation[] = [
     capabilityArguments: ["capabilityInput ?? AGENT_GATEWAY_NO_CAPABILITIES"],
   },
   { file: "CursorAdapter.ts", capabilityArguments: [SESSION_START_INPUT] },
+  { file: "CustomAcpAdapter.ts", capabilityArguments: [SESSION_START_INPUT] },
   { file: "DevinAdapter.ts", capabilityArguments: [SESSION_START_INPUT] },
   { file: "DroidAdapter.ts", capabilityArguments: [SESSION_START_INPUT] },
   { file: "GrokAdapter.ts", capabilityArguments: [SESSION_START_INPUT] },

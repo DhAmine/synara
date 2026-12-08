@@ -37,6 +37,7 @@ export const PROVIDER_SERIES_COLOR: Record<UsageAnalyticsProvider, string> = {
   pi: "#C77DA6",
   devin: "#5E9BD6",
   omp: "#B0855A",
+  customAcp: "#8A8F98",
   unknown: "#A3A3A3",
 };
 

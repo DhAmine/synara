@@ -19,6 +19,7 @@ const ProviderDiscoveryKind = Schema.Literals([
   "pi",
   "devin",
   "omp",
+  "customAcp",
 ]);
 
 export const ProviderSkillInterface = Schema.Struct({
@@ -124,6 +125,8 @@ export const ProviderListCommandsInput = Schema.Struct({
   experimentalWebSockets: Schema.optional(Schema.Boolean),
   enableArtifacts: Schema.optional(Schema.Boolean),
   agentDir: Schema.optional(TrimmedNonEmptyString),
+  // Launch arguments for a custom ACP agent.
+  args: Schema.optional(Schema.Array(Schema.String)),
   environment: Schema.optional(ProcessEnvRecord),
   forceReload: Schema.optional(Schema.Boolean),
 });
@@ -290,6 +293,8 @@ export const ProviderListModelsInput = Schema.Struct({
   serverUrl: Schema.optional(TrimmedNonEmptyString),
   serverPassword: Schema.optional(TrimmedNonEmptyString),
   experimentalWebSockets: Schema.optional(Schema.Boolean),
+  // Launch arguments for a custom ACP agent.
+  args: Schema.optional(Schema.Array(Schema.String)),
   environment: Schema.optional(ProcessEnvRecord),
   cwd: Schema.optional(TrimmedNonEmptyString),
 });

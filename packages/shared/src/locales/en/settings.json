@@ -1286,5 +1286,13 @@
   "signInFlow_tryAgain": "Try again",
   "signInFlow_closesItself": "This window closes by itself in a moment.",
   "signInFlow_unableToClose": "Unable to stop sign-in. Retry closing this window.",
-  "signInFlow_unableToSend": "Unable to send that to the sign-in. Try again."
+  "signInFlow_unableToSend": "Unable to send that to the sign-in. Try again.",
+  "customAcpCommand": "Command",
+  "customAcpCommandPlaceholder": "gemini, goose, opencode",
+  "customAcpCommandDescription": "Any agent that speaks the Agent Client Protocol (ACP). Give the command name from your PATH or a full path.",
+  "customAcpArguments": "Arguments",
+  "customAcpArgumentsPlaceholder": "--experimental-acp",
+  "customAcpArgumentsDescription": "Separate arguments with spaces, for example acp for goose and opencode, or --experimental-acp for gemini.",
+  "customAcpAgent": "Custom ACP agent",
+  "customAcpSearchKeywords": "custom agent ACP Agent Client Protocol gemini goose opencode command arguments"
 }

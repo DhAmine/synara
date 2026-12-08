@@ -45,6 +45,8 @@ describe("createProviderInstallResetPatch", () => {
         "codexHomePath",
         "cursorApiEndpoint",
         "cursorBinaryPath",
+        "customAcpArgs",
+        "customAcpBinaryPath",
         "devinBinaryPath",
         "droidBinaryPath",
         "grokBinaryPath",

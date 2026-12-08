@@ -148,6 +148,10 @@ export const OmpModelOptions = Schema.Struct({
 });
 export type OmpModelOptions = typeof OmpModelOptions.Type;
 
+// Custom ACP agents advertise their own options at runtime; nothing is static.
+export const CustomAcpModelOptions = Schema.Struct({});
+export type CustomAcpModelOptions = typeof CustomAcpModelOptions.Type;
+
 export const CursorModelOptions = Schema.Struct({
   reasoningEffort: Schema.optional(TrimmedNonEmptyString),
   fastMode: Schema.optional(Schema.Boolean),
@@ -189,6 +193,7 @@ export const ProviderModelOptions = Schema.Struct({
   opencode: Schema.optional(OpenCodeModelOptions),
   pi: Schema.optional(PiModelOptions),
   omp: Schema.optional(OmpModelOptions),
+  customAcp: Schema.optional(CustomAcpModelOptions),
 });
 export type ProviderModelOptions = typeof ProviderModelOptions.Type;
 
@@ -1171,6 +1176,7 @@ export const MODEL_OPTIONS_BY_PROVIDER = {
     },
   ],
   omp: [],
+  customAcp: [],
 } as const satisfies Record<ProviderKind, readonly ModelDefinition[]>;
 export type ModelOptionsByProvider = typeof MODEL_OPTIONS_BY_PROVIDER;
 
@@ -1188,6 +1194,8 @@ export const DEFAULT_MODEL_BY_PROVIDER: Record<ProviderWithDefaultModel, ModelSl
   grok: "grok-4.6",
   droid: "claude-opus-4-8",
   opencode: "openai/gpt-5",
+  // A custom ACP agent picks its own model unless it advertises a selector.
+  customAcp: "default",
 };
 
 // Backward compatibility for existing Codex-only call sites.
@@ -1370,6 +1378,7 @@ export const MODEL_SLUG_ALIASES_BY_PROVIDER: Record<ProviderKind, Record<string,
     fable: "claude-fable-5",
   },
   omp: {},
+  customAcp: {},
 };
 
 // ── Agent mention aliases ─────────────────────────────────────────────
@@ -1413,4 +1422,5 @@ export const PROVIDER_DISPLAY_NAMES: Record<ProviderKind, string> = {
   opencode: "OpenCode",
   pi: "Pi",
   omp: "Oh My Pi",
+  customAcp: "Custom ACP agent",
 };

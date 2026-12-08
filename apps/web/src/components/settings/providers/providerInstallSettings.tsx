@@ -15,7 +15,7 @@
 import type { ProviderKind } from "@synara/contracts";
 import type { ReactNode } from "react";
 
-import type { AppSettings } from "~/appSettings";
+import { parseCustomAcpArgs, type AppSettings } from "~/appSettings";
 import { VISIBLE_PROVIDER_DESCRIPTORS } from "~/betaFeatures";
 import type { t } from "~/i18n";
 import { Translation } from "~/i18n/Translation";
@@ -36,7 +36,9 @@ type ProviderInstallTextKey =
   | "piBinaryPath"
   | "piAgentDir"
   | "ompBinaryPath"
-  | "ompAgentDir";
+  | "ompAgentDir"
+  | "customAcpBinaryPath"
+  | "customAcpArgs";
 type ProviderInstallPasswordKey = "openCodeServerPassword";
 type ProviderInstallPasswordConfiguredKey = "openCodeServerPasswordConfigured";
 type ProviderInstallBooleanKey =
@@ -416,6 +418,26 @@ export const PROVIDER_INSTALL_SETTINGS: readonly ProviderInstallSettings[] = [
       },
     ],
   },
+  {
+    provider: "customAcp",
+    docs: [{ label: "workspace:docs", href: "https://agentclientprotocol.com/overview/agents" }],
+    fields: [
+      {
+        kind: "text",
+        settingsKey: "customAcpBinaryPath",
+        label: "settings:customAcpCommand",
+        placeholder: "settings:customAcpCommandPlaceholder",
+        description: "settings:customAcpCommandDescription",
+      },
+      {
+        kind: "text",
+        settingsKey: "customAcpArgs",
+        label: "settings:customAcpArguments",
+        placeholder: "settings:customAcpArgumentsPlaceholder",
+        description: "settings:customAcpArgumentsDescription",
+      },
+    ],
+  },
 ];
 
 function isProviderInstallFieldDirty(
@@ -556,6 +578,8 @@ export function providerInstanceConfigKey(field: ProviderInstallField): string |
     case "piAgentDir":
     case "ompAgentDir":
       return "agentDir";
+    case "customAcpArgs":
+      return "args";
     default:
       return "binaryPath";
   }
@@ -575,6 +599,11 @@ export function providerInstanceLaunchConfigFor(
     const value = settings[field.settingsKey];
     if (typeof value === "boolean") {
       if (value) result[key] = true;
+      continue;
+    }
+    if (key === "args") {
+      const args = parseCustomAcpArgs(value);
+      if (args.length > 0) result[key] = args;
       continue;
     }
     if (value.trim()) result[key] = value;

@@ -163,5 +163,11 @@ export function providerStartOptionsFromServerSettings(
       ...(providers.omp.binaryPath ? { binaryPath: providers.omp.binaryPath } : {}),
       ...(providers.omp.agentDir ? { agentDir: providers.omp.agentDir } : {}),
     },
+    customAcp: {
+      ...(providers.customAcp.binaryPath.trim()
+        ? { binaryPath: providers.customAcp.binaryPath.trim() }
+        : {}),
+      ...(providers.customAcp.args.length > 0 ? { args: [...providers.customAcp.args] } : {}),
+    },
   };
 }

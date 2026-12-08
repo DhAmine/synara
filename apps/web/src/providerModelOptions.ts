@@ -623,6 +623,8 @@ export function buildModelSelection(
         options ? { provider, model, options: options as OmpModelOptions } : { provider, model },
         metadata,
       );
+    case "customAcp":
+      return attachModelSelectionMetadata({ provider, model }, metadata);
   }
 }
 

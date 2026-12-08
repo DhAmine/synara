@@ -271,7 +271,8 @@ type CustomModelSettingsKey =
   | "customDevinModels"
   | "customOpenCodeModels"
   | "customPiModels"
-  | "customOmpModels";
+  | "customOmpModels"
+  | "customAcpModels";
 export type ProviderCustomModelConfig = {
   provider: ProviderKind;
   settingsKey: CustomModelSettingsKey;
@@ -293,6 +294,7 @@ const BUILT_IN_MODEL_SLUGS_BY_PROVIDER: Record<ProviderKind, ReadonlySet<string>
   opencode: new Set(getModelOptions("opencode").map((option) => option.slug)),
   pi: new Set(getModelOptions("pi").map((option) => option.slug)),
   omp: new Set(getModelOptions("omp").map((option) => option.slug)),
+  customAcp: new Set(getModelOptions("customAcp").map((option) => option.slug)),
 };
 
 const withDefaults =
@@ -321,6 +323,7 @@ const PersistedProviderKind = Schema.Literals([
   "opencode",
   "pi",
   "omp",
+  "customAcp",
 ]).pipe(
   Schema.decodeTo(
     ProviderKind,
@@ -413,6 +416,9 @@ export const AppSettingsSchema = Schema.Struct({
   piAgentDir: Schema.String.check(Schema.isMaxLength(4096)).pipe(withDefaults(() => "")),
   ompBinaryPath: Schema.String.check(Schema.isMaxLength(4096)).pipe(withDefaults(() => "")),
   ompAgentDir: Schema.String.check(Schema.isMaxLength(4096)).pipe(withDefaults(() => "")),
+  // Custom ACP agent: the command and its arguments, separated by spaces.
+  customAcpBinaryPath: Schema.String.check(Schema.isMaxLength(4096)).pipe(withDefaults(() => "")),
+  customAcpArgs: Schema.String.check(Schema.isMaxLength(4096)).pipe(withDefaults(() => "")),
   openCodeServerUrl: Schema.String.check(Schema.isMaxLength(4096)).pipe(withDefaults(() => "")),
   openCodeServerPassword: Schema.String.check(Schema.isMaxLength(4096)).pipe(
     withDefaults(() => ""),
@@ -644,6 +650,7 @@ export const AppSettingsSchema = Schema.Struct({
   customOpenCodeModels: Schema.Array(Schema.String).pipe(withDefaults(() => [])),
   customPiModels: Schema.Array(Schema.String).pipe(withDefaults(() => [])),
   customOmpModels: Schema.Array(Schema.String).pipe(withDefaults(() => [])),
+  customAcpModels: Schema.Array(Schema.String).pipe(withDefaults(() => [])),
   textGenerationProvider: PersistedProviderKind.pipe(withDefaults(() => "codex" as const)),
   textGenerationProviderInstanceId: Schema.optional(ProviderInstanceId),
   textGenerationModel: Schema.optional(TrimmedNonEmptyString),
@@ -813,15 +820,35 @@ const PROVIDER_CUSTOM_MODEL_CONFIG: Record<ProviderKind, ProviderCustomModelConf
     placeholder: "provider/model",
     example: "anthropic/claude-sonnet-4-5",
   },
+  customAcp: {
+    provider: "customAcp",
+    settingsKey: "customAcpModels",
+    defaultSettingsKey: "customAcpModels",
+    title: "Custom ACP agent",
+    description: "Save additional model ids for the custom ACP agent.",
+    placeholder: "model-id",
+    example: "default",
+  },
 };
 
 export const MODEL_PROVIDER_SETTINGS = Object.values(PROVIDER_CUSTOM_MODEL_CONFIG);
 
-// Droid's ACP catalog is authoritative and rejects unknown slugs. Preserve its
-// persisted config for compatibility, but do not offer an editor it cannot honor.
+// Droid's ACP catalog is authoritative and rejects unknown slugs, and a custom ACP
+// agent only accepts the models it advertises. Preserve their persisted config for
+// compatibility, but do not offer an editor they cannot honor.
 export const CUSTOM_MODEL_EDITOR_PROVIDER_SETTINGS = MODEL_PROVIDER_SETTINGS.filter(
-  (config) => config.provider !== "droid",
+  (config) => config.provider !== "droid" && config.provider !== "customAcp",
 );
+
+/** Splits the custom ACP agent's argument text on whitespace. */
+export function parseCustomAcpArgs(value: string | null | undefined): string[] {
+  return (value ?? "").split(/\s+/).filter((part) => part.length > 0);
+}
+
+/** Joins stored custom ACP agent arguments back into editable text. */
+export function formatCustomAcpArgs(args: ReadonlyArray<string> | null | undefined): string {
+  return (args ?? []).join(" ");
+}
 
 export function normalizeCustomModelSlugs(
   models: Iterable<string | null | undefined>,
@@ -1050,6 +1077,7 @@ const PROVIDER_INSTANCE_PROVIDER_ORDER = [
   "opencode",
   "pi",
   "omp",
+  "customAcp",
 ] as const satisfies ReadonlyArray<ProviderKind>;
 
 function providerInstanceIdForCodexAccount(accountId: string): ProviderInstanceId {
@@ -1650,6 +1678,11 @@ function normalizeAppSettings(settings: AppSettings): AppSettings {
     ),
     piBinaryPath: normalizeProviderBinaryPathOverride("pi", settings.piBinaryPath),
     ompBinaryPath: normalizeProviderBinaryPathOverride("omp", settings.ompBinaryPath),
+    customAcpBinaryPath: normalizeProviderBinaryPathOverride(
+      "customAcp",
+      settings.customAcpBinaryPath,
+    ),
+    customAcpArgs: formatCustomAcpArgs(parseCustomAcpArgs(settings.customAcpArgs)),
     uiDensity: normalizeUiDensityValue(settings.uiDensity),
     chatWidth: normalizeChatWidthModeValue(settings.chatWidth),
     emptyChatBackdropIntensity: Number.isFinite(settings.emptyChatBackdropIntensity)
@@ -1679,6 +1712,7 @@ function normalizeAppSettings(settings: AppSettings): AppSettings {
     customOpenCodeModels: normalizeCustomModelSlugs(settings.customOpenCodeModels, "opencode"),
     customPiModels: normalizeCustomModelSlugs(settings.customPiModels, "pi"),
     customOmpModels: normalizeCustomModelSlugs(settings.customOmpModels, "omp"),
+    customAcpModels: normalizeCustomModelSlugs(settings.customAcpModels, "customAcp"),
     hiddenProviders: normalizeHiddenProviders(settings.hiddenProviders),
     disabledProviders: normalizeHiddenProviders(settings.disabledProviders),
     providerOrder: normalizeProviderOrder(settings.providerOrder),
@@ -1749,6 +1783,8 @@ export function serverSettingsToAppSettings(settings: ServerSettingsView): Parti
     piBinaryPath: settings.providers.pi.binaryPath,
     ompAgentDir: settings.providers.omp.agentDir,
     ompBinaryPath: settings.providers.omp.binaryPath,
+    customAcpBinaryPath: settings.providers.customAcp.binaryPath,
+    customAcpArgs: formatCustomAcpArgs(settings.providers.customAcp.args),
     customCodexModels: settings.providers.codex.customModels,
     customClaudeModels: settings.providers.claudeAgent.customModels,
     customCursorModels: settings.providers.cursor.customModels,
@@ -1759,6 +1795,7 @@ export function serverSettingsToAppSettings(settings: ServerSettingsView): Parti
     customOpenCodeModels: settings.providers.opencode.customModels,
     customPiModels: settings.providers.pi.customModels,
     customOmpModels: settings.providers.omp.customModels,
+    customAcpModels: settings.providers.customAcp.customModels,
     disabledProviders: getServerDisabledProviders(settings),
     providerInstances: settings.providerInstances,
     textGenerationProvider: settings.textGenerationModelSelection.provider,
@@ -2088,6 +2125,19 @@ export function appSettingsPatchToServerSettingsPatch(
       ...(hasOwn(patch, "customOmpModels") ? { customModels: patch.customOmpModels ?? [] } : {}),
     };
   }
+  if (
+    hasOwn(patch, "customAcpBinaryPath") ||
+    hasOwn(patch, "customAcpArgs") ||
+    hasOwn(patch, "customAcpModels")
+  ) {
+    providers.customAcp = {
+      ...(hasOwn(patch, "customAcpBinaryPath")
+        ? { binaryPath: patch.customAcpBinaryPath ?? "" }
+        : {}),
+      ...(hasOwn(patch, "customAcpArgs") ? { args: parseCustomAcpArgs(patch.customAcpArgs) } : {}),
+      ...(hasOwn(patch, "customAcpModels") ? { customModels: patch.customAcpModels ?? [] } : {}),
+    };
+  }
 
   if (Object.keys(providers).length > 0) {
     serverPatch.providers = providers;
@@ -2134,6 +2184,8 @@ export function buildInitialServerSettingsMigrationPatch(
     "piBinaryPath",
     "ompAgentDir",
     "ompBinaryPath",
+    "customAcpBinaryPath",
+    "customAcpArgs",
     "textGenerationModel",
     "textGenerationProvider",
     "textGenerationProviderInstanceId",
@@ -2163,6 +2215,7 @@ export function buildInitialServerSettingsMigrationPatch(
     "customOpenCodeModels",
     "customPiModels",
     "customOmpModels",
+    "customAcpModels",
   ] as const) {
     if (normalizedSettings[key].length > 0) {
       patch[key] = normalizedSettings[key] as never;
@@ -2327,6 +2380,7 @@ export function getCustomModelsByProvider(
     opencode: getCustomModelsForProvider(settings, "opencode"),
     pi: getCustomModelsForProvider(settings, "pi"),
     omp: getCustomModelsForProvider(settings, "omp"),
+    customAcp: getCustomModelsForProvider(settings, "customAcp"),
   };
 }
 
@@ -2527,6 +2581,20 @@ function buildProviderStartOptionsFromInstanceConfig(
           }
         : undefined;
     }
+    case "customAcp": {
+      const rawArgs = isRecord(config) ? config.args : undefined;
+      const args = Array.isArray(rawArgs)
+        ? rawArgs.filter((entry): entry is string => typeof entry === "string")
+        : undefined;
+      return binaryPath || args
+        ? {
+            customAcp: {
+              ...(typeof binaryPath === "string" ? { binaryPath } : {}),
+              ...(args ? { args } : {}),
+            },
+          }
+        : undefined;
+    }
   }
 }
 
@@ -2555,6 +2623,9 @@ function mergeProviderStartOptionsForApp(
       : {}),
     ...(base.pi || overlay.pi ? { pi: { ...base.pi, ...overlay.pi } } : {}),
     ...(base.omp || overlay.omp ? { omp: { ...base.omp, ...overlay.omp } } : {}),
+    ...(base.customAcp || overlay.customAcp
+      ? { customAcp: { ...base.customAcp, ...overlay.customAcp } }
+      : {}),
   };
 }
 
@@ -2589,7 +2660,12 @@ export function getProviderStartOptions(
     | "ompAgentDir"
     | "ompBinaryPath"
   > &
-    Partial<Pick<AppSettings, "claudeHomePath" | "providerInstances">>,
+    Partial<
+      Pick<
+        AppSettings,
+        "claudeHomePath" | "providerInstances" | "customAcpBinaryPath" | "customAcpArgs"
+      >
+    >,
   instanceId?: ProviderInstanceId | null | undefined,
 ): ProviderStartOptions | undefined {
   const claudeBinaryPath = normalizeProviderBinaryPathOverride(
@@ -2610,6 +2686,11 @@ export function getProviderStartOptions(
   );
   const piBinaryPath = normalizeProviderBinaryPathOverride("pi", settings.piBinaryPath);
   const ompBinaryPath = normalizeProviderBinaryPathOverride("omp", settings.ompBinaryPath);
+  const customAcpBinaryPath = normalizeProviderBinaryPathOverride(
+    "customAcp",
+    settings.customAcpBinaryPath,
+  );
+  const customAcpArgs = parseCustomAcpArgs(settings.customAcpArgs);
   const codexLaunch = resolveCodexLaunchSettingsForInstance(settings, instanceId);
   const hasOpenCodeStartOptions = Boolean(
     openCodeBinaryPath || settings.openCodeExperimentalWebSockets || settings.openCodeServerUrl,
@@ -2695,6 +2776,14 @@ export function getProviderStartOptions(
           omp: {
             ...(ompBinaryPath ? { binaryPath: ompBinaryPath } : {}),
             ...(settings.ompAgentDir ? { agentDir: settings.ompAgentDir } : {}),
+          },
+        }
+      : {}),
+    ...(customAcpBinaryPath || customAcpArgs.length > 0
+      ? {
+          customAcp: {
+            ...(customAcpBinaryPath ? { binaryPath: customAcpBinaryPath } : {}),
+            ...(customAcpArgs.length > 0 ? { args: customAcpArgs } : {}),
           },
         }
       : {}),
@@ -2814,7 +2903,8 @@ export function getCustomBinaryPathForProvider(
     | "openCodeBinaryPath"
     | "piBinaryPath"
     | "ompBinaryPath"
-  >,
+  > &
+    Partial<Pick<AppSettings, "customAcpBinaryPath">>,
   provider: ProviderKind,
 ): string {
   switch (provider) {
@@ -2838,6 +2928,8 @@ export function getCustomBinaryPathForProvider(
       return normalizeProviderBinaryPathOverride(provider, settings.piBinaryPath);
     case "omp":
       return normalizeProviderBinaryPathOverride(provider, settings.ompBinaryPath);
+    case "customAcp":
+      return normalizeProviderBinaryPathOverride(provider, settings.customAcpBinaryPath);
   }
 }
 

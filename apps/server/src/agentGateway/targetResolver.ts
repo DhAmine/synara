@@ -278,6 +278,8 @@ const PROVIDER_TARGET_OPTION_RULES = {
       }),
     },
   }),
+  // Custom ACP agents expose no options Synara can validate ahead of time.
+  customAcp: { primaryOptionKey: "", options: {} },
 } as const satisfies Record<ProviderKind, ProviderTargetOptionConfig>;
 
 function providerTargetOptionConfig(provider: ProviderKind): ProviderTargetOptionConfig {

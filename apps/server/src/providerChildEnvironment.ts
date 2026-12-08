@@ -13,7 +13,8 @@ export type ProviderChildKind =
   | "grok"
   | "opencode"
   | "pi"
-  | "omp";
+  | "omp"
+  | "customAcp";
 
 const PROVIDER_CREDENTIAL_KEYS = new Set([
   "ANTHROPIC_API_KEY",
@@ -72,6 +73,8 @@ const PROVIDER_CREDENTIAL_GRANTS: Record<ProviderChildKind, "all" | ReadonlySet<
   opencode: "all",
   pi: "all",
   omp: "all",
+  // A user-configured agent may call any upstream model provider.
+  customAcp: "all",
 };
 
 export function providerCredentialKeysFor(provider: ProviderChildKind): readonly string[] {

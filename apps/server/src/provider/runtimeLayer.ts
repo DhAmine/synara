@@ -17,6 +17,7 @@ import { makeDevinAdapterLive } from "./Layers/DevinAdapter";
 import { makeEventNdjsonLogger } from "./Layers/EventNdjsonLogger";
 import { makeAntigravityAdapterLive } from "./Layers/AntigravityAdapter";
 import { makeDroidAdapterLive } from "./Layers/DroidAdapter";
+import { makeCustomAcpAdapterLive } from "./Layers/CustomAcpAdapter";
 import { makeGrokAdapterLive } from "./Layers/GrokAdapter";
 import { makeOpenCodeAdapterLive } from "./Layers/OpenCodeAdapter";
 import { makePiAdapterLive } from "./Layers/PiAdapter";
@@ -72,6 +73,7 @@ export function makeServerProviderLayer(
       }),
       makePiAdapterLive(nativeEventLogger ? { nativeEventLogger } : undefined),
       makeOmpAdapterLive({}, nativeEventLogger ? { nativeEventLogger } : undefined),
+      makeCustomAcpAdapterLive({}, nativeEventLogger ? { nativeEventLogger } : undefined),
     ).pipe(Layer.provide(agentGatewayCredentialsLayer));
     const adapterRegistryLayer = ProviderAdapterRegistryLive.pipe(
       Layer.provide(Layer.mergeAll(adaptersLayer, providerSessionDirectoryLayer, settingsLayer)),

@@ -317,6 +317,12 @@ export function makeModelSelection(
           ? { options: options as Extract<ModelSelection, { provider: "omp" }>["options"] }
           : {}),
       };
+    case "customAcp":
+      return {
+        provider,
+        model,
+        ...(instance ? { instanceId: instance } : {}),
+      };
   }
 }
 

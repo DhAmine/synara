@@ -265,6 +265,13 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     ],
   },
   {
+    target: "setting-providers",
+    id: "providers:custom-acp-agent",
+    section: "providers",
+    title: "settings:customAcpAgent",
+    keywords: ["settings:customAcpSearchKeywords"],
+  },
+  {
     id: "privacy:share-product-analytics",
     section: "privacy",
     title: "Share product analytics",

@@ -183,9 +183,11 @@ describe("OMP role-era persisted selections", () => {
     opencode: [],
     pi: [],
     omp: [],
+    customAcp: [],
   };
   const catalog = {
     omp: [{ slug: "upstream/catalog-model", name: "Catalog Model" }],
+    customAcp: [],
   };
 
   beforeEach(() => {
@@ -667,6 +669,7 @@ describe("composerDraftStore modelSelection", () => {
         pi: [],
         devin: [],
         omp: [],
+        customAcp: [],
       },
       availableModelOptionsByProvider: {
         opencode: [{ slug: "opencode/gpt-5-nano", name: "GPT-5 Nano" }],
@@ -710,6 +713,7 @@ describe("composerDraftStore modelSelection", () => {
         pi: [],
         devin: [],
         omp: [],
+        customAcp: [],
       },
     });
 
@@ -737,6 +741,7 @@ describe("composerDraftStore modelSelection", () => {
         pi: [],
         devin: [],
         omp: [],
+        customAcp: [],
       },
       availableModelOptionsByProvider: {
         opencode: [
@@ -771,6 +776,7 @@ describe("composerDraftStore modelSelection", () => {
         pi: [],
         devin: [],
         omp: [],
+        customAcp: [],
       },
       availableModelOptionsByProvider: {
         opencode: [
@@ -805,6 +811,7 @@ describe("composerDraftStore modelSelection", () => {
         pi: [],
         devin: [],
         omp: [],
+        customAcp: [],
       },
       availableModelOptionsByProvider: {
         pi: [

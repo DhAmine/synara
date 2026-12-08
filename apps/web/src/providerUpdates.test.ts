@@ -107,6 +107,7 @@ function serverSettings(overrides: Partial<ServerSettings["providers"]> = {}): S
       },
       pi: { ...provider, binaryPath: "pi", agentDir: "" },
       omp: { ...provider, binaryPath: "omp", agentDir: "" },
+      customAcp: { ...provider, enabled: false, args: [] },
       ...overrides,
     },
     providerInstances: {},

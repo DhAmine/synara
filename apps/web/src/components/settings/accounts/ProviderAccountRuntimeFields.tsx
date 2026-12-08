@@ -8,7 +8,11 @@
 import { normalizeProviderCliAlias } from "@synara/shared/providerCliProfiles";
 import { useState, type ReactNode } from "react";
 
-import type { ManageableProviderInstance } from "~/appSettings";
+import {
+  formatCustomAcpArgs,
+  parseCustomAcpArgs,
+  type ManageableProviderInstance,
+} from "~/appSettings";
 import { copyTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { useTranslation } from "~/i18n";
 import { CopyIcon } from "~/lib/icons";
@@ -32,6 +36,15 @@ function readConfigString(config: unknown, key: string): string {
   return typeof value === "string" ? value : "";
 }
 
+// A custom ACP agent keeps its arguments as a list; the editor shows them space-separated.
+function readConfigArgs(config: unknown, key: string): string {
+  if (!config || typeof config !== "object" || Array.isArray(config)) return "";
+  const value = (config as Record<string, unknown>)[key];
+  return Array.isArray(value)
+    ? formatCustomAcpArgs(value.filter((entry): entry is string => typeof entry === "string"))
+    : "";
+}
+
 function readConfigBoolean(config: unknown, key: string): boolean {
   if (!config || typeof config !== "object" || Array.isArray(config)) return false;
   return (config as Record<string, unknown>)[key] === true;
@@ -41,7 +54,9 @@ function readConfigBoolean(config: unknown, key: string): boolean {
 function isAdvancedField(field: ProviderInstallField): boolean {
   return (
     field.kind === "boolean" ||
-    providerInstanceConfigKey(field) === "binaryPath" ||
+    // A custom ACP agent is its command, so the command stays in view.
+    (providerInstanceConfigKey(field) === "binaryPath" &&
+      field.settingsKey !== "customAcpBinaryPath") ||
     field.settingsKey === "claudeHomePath"
   );
 }
@@ -107,10 +122,22 @@ export function ProviderAccountRuntimeFields(props: {
             variant="soft"
             className="flex-1"
             type={field.kind === "password" ? "password" : "text"}
-            value={redacted ? "" : readConfigString(instance.config, configKey)}
+            value={
+              redacted
+                ? ""
+                : configKey === "args"
+                  ? readConfigArgs(instance.config, configKey)
+                  : readConfigString(instance.config, configKey)
+            }
             onCommit={(value) => {
               if (redacted && value.length === 0) return;
-              updateInstance(instanceId, { config: { [configKey]: value } }, legacyCodexAccountId);
+              updateInstance(
+                instanceId,
+                {
+                  config: { [configKey]: configKey === "args" ? parseCustomAcpArgs(value) : value },
+                },
+                legacyCodexAccountId,
+              );
             }}
             placeholder={redacted ? t("settings:secretSavedTypeToReplace") : t(field.placeholder)}
             spellCheck={false}

@@ -127,6 +127,7 @@ const PROVIDER_DISCOVERY_OPTION_KEYS = {
   opencode: ["binaryPath", "serverUrl", "serverPassword", "experimentalWebSockets", "environment"],
   pi: ["binaryPath", "agentDir", "environment"],
   omp: ["binaryPath", "agentDir", "environment"],
+  customAcp: ["binaryPath", "args", "environment"],
 } as const satisfies Record<ProviderKind, readonly string[]>;
 
 const make = Effect.gen(function* () {

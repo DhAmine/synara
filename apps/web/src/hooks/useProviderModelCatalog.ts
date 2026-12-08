@@ -287,6 +287,7 @@ export function useProviderModelCatalog(input: {
   const piModelDiscoveryEnabled = shouldDiscoverProvider("pi");
   const devinModelDiscoveryEnabled = shouldDiscoverProvider("devin");
   const ompModelDiscoveryEnabled = shouldDiscoverProvider("omp");
+  const customAcpModelDiscoveryEnabled = shouldDiscoverProvider("customAcp");
 
   const queryOptionsForProvider = (provider: ProviderKind, enabled: boolean) => {
     const selectedInstanceId =
@@ -320,6 +321,7 @@ export function useProviderModelCatalog(input: {
     pi: queryOptionsForProvider("pi", piModelDiscoveryEnabled),
     devin: queryOptionsForProvider("devin", devinModelDiscoveryEnabled),
     omp: queryOptionsForProvider("omp", ompModelDiscoveryEnabled),
+    customAcp: queryOptionsForProvider("customAcp", customAcpModelDiscoveryEnabled),
   } as const;
 
   const claudeDynamicModelsQuery = useQuery(modelQueryOptionsByProvider.claudeAgent);
@@ -363,6 +365,7 @@ export function useProviderModelCatalog(input: {
     prioritizeProviderModelDiscovery(selectedProviderModelsQueryKey),
   );
   const ompDynamicModelsQuery = useQuery(modelQueryOptionsByProvider.omp);
+  const customAcpDynamicModelsQuery = useQuery(modelQueryOptionsByProvider.customAcp);
 
   const selectedProviderModelsEnabled = modelQueryOptionsByProvider[selectedProvider].enabled;
 
@@ -509,6 +512,11 @@ export function useProviderModelCatalog(input: {
         customModelsByProvider.omp,
         modelHintByProvider?.omp?.trim().startsWith("role:") ? null : modelHintByProvider?.omp,
       ),
+      customAcp: getAppModelOptions(
+        "customAcp",
+        customModelsByProvider.customAcp,
+        modelHintByProvider?.customAcp,
+      ),
     };
     const result: Record<
       ProviderKind,
@@ -528,6 +536,7 @@ export function useProviderModelCatalog(input: {
       pi: piDynamicModelsQuery.data,
       devin: devinDynamicModelsQuery.data,
       omp: ompDynamicModelsQuery.data,
+      customAcp: customAcpDynamicModelsQuery.data,
     };
     for (const provider of [
       "claudeAgent",
@@ -540,6 +549,7 @@ export function useProviderModelCatalog(input: {
       "pi",
       "devin",
       "omp",
+      "customAcp",
     ] as const) {
       const discovery = dynamicSources[provider];
       const dynamicModels = discovery?.models;
@@ -579,6 +589,7 @@ export function useProviderModelCatalog(input: {
     piDynamicModelsQuery.data,
     devinDynamicModelsQuery.data,
     ompDynamicModelsQuery.data,
+    customAcpDynamicModelsQuery.data,
     ompDiscoveryFailed,
   ]);
 
@@ -665,6 +676,7 @@ export function useProviderModelCatalog(input: {
       pi: piDynamicModelsQuery.data?.models ?? [],
       devin: devinDynamicModelsQuery.data?.models ?? [],
       omp: ompDynamicModelsQuery.data?.models ?? [],
+      customAcp: customAcpDynamicModelsQuery.data?.models ?? [],
     }),
     [
       antigravityModelsQuery.data?.models,
@@ -677,6 +689,7 @@ export function useProviderModelCatalog(input: {
       piDynamicModelsQuery.data?.models,
       devinDynamicModelsQuery.data?.models,
       ompDynamicModelsQuery.data?.models,
+      customAcpDynamicModelsQuery.data?.models,
     ],
   );
 

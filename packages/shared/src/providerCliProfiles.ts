@@ -15,6 +15,7 @@ export const PROVIDER_CLI_COMMAND_BY_KIND = {
   opencode: "opencode",
   pi: "pi",
   omp: "omp",
+  customAcp: "acp",
 } as const satisfies Record<ProviderKind, string>;
 
 const CLI_COMMAND_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
@@ -122,6 +123,12 @@ export const PROVIDER_AUTHENTICATION = {
     instructions:
       "Complete any startup prompts, then choose Sign-in options to select a model provider and authenticate.",
     interactiveCommand: "/login",
+  },
+  // A custom ACP agent signs in through its own CLI; Synara cannot know how.
+  customAcp: {
+    flow: "interactive",
+    args: [],
+    instructions: "Sign in with the agent's own command-line tool, then start a chat.",
   },
 } as const satisfies Record<
   ProviderKind,

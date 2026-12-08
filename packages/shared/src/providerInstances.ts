@@ -27,6 +27,7 @@ export const BUILT_IN_PROVIDER_KINDS = [
   "opencode",
   "pi",
   "omp",
+  "customAcp",
 ] as const satisfies ReadonlyArray<ProviderKind>;
 
 export interface ResolvedProviderInstance {
@@ -125,6 +126,9 @@ function normalizeBinaryPathOverride(provider: ProviderKind, value: unknown): st
       return trimmed === "pi" ? "" : trimmed;
     case "omp":
       return trimmed === "omp" ? "" : trimmed;
+    case "customAcp":
+      // No default command: whatever the user configured is the command.
+      return trimmed;
   }
 }
 
@@ -171,6 +175,9 @@ export function inferLegacyProviderKindFromInstanceId(
   if (isProviderKind(instanceId)) return instanceId;
 
   const lowerInstanceId = instanceId.toLowerCase();
+  // Checked first: a custom agent named after a built-in ("customAcp_gemini")
+  // must never route to that built-in runtime.
+  if (lowerInstanceId.startsWith("customacp")) return "customAcp";
   if (lowerInstanceId.startsWith("claude")) return "claudeAgent";
   if (lowerInstanceId.startsWith("codex")) return "codex";
   if (lowerInstanceId.startsWith("cursor")) return "cursor";
@@ -649,6 +656,20 @@ export function providerStartOptionsFromInstance(
               ...environment,
               ...(binaryPath ? { binaryPath } : {}),
               ...(agentDir ? { agentDir } : {}),
+            },
+          }
+        : undefined;
+    }
+    case "customAcp": {
+      const args = Array.isArray(config.args)
+        ? config.args.filter((arg): arg is string => typeof arg === "string")
+        : [];
+      return binaryPath || args.length > 0 || environment.environment
+        ? {
+            customAcp: {
+              ...environment,
+              ...(binaryPath ? { binaryPath } : {}),
+              ...(args.length > 0 ? { args } : {}),
             },
           }
         : undefined;

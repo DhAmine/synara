@@ -8,6 +8,7 @@
  *
  * @module ProviderHealthLive
  */
+import { checkCustomAcpProviderStatus } from "../acp/CustomAcpHealth.ts";
 import * as OS from "node:os";
 import nodePath from "node:path";
 import type {
@@ -936,6 +937,8 @@ export const makeProviderUpdateEnv = (
     case "pi":
     case "omp":
       return makeProviderProbeEnv(instance.driver, environment, instance.instanceId, paths);
+    case "customAcp":
+      return makeProviderProbeEnv("customAcp", environment);
   }
 };
 
@@ -3486,6 +3489,24 @@ export function makeProviderHealthLive(options?: { readonly providerUpdateTimeou
                 instance.instanceId,
                 { homeDir: serverConfig.homeDir, isolationRootDir: serverConfig.stateDir },
               ),
+            );
+          }
+          case "customAcp": {
+            const customAcpOptions = providerStartOptionsFromInstance(instance)?.customAcp;
+            return checkProviderInstanceWhenEnabled(
+              instance,
+              checkCustomAcpProviderStatus({
+                settings: {
+                  ...(customAcpOptions?.binaryPath
+                    ? { binaryPath: customAcpOptions.binaryPath }
+                    : {}),
+                  ...(customAcpOptions?.args ? { args: customAcpOptions.args } : {}),
+                  ...(customAcpOptions?.environment
+                    ? { environment: customAcpOptions.environment }
+                    : {}),
+                },
+                cwd: serverConfig.cwd ?? serverConfig.homeDir,
+              }),
             );
           }
         }

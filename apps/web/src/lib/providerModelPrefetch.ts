@@ -287,6 +287,14 @@ export function providerModelsPrefetchQueryOptions(input: {
         agentDir: optionString("agentDir"),
         priority,
       });
+    case "customAcp":
+      return providerModelsQueryOptions({
+        provider: "customAcp",
+        instanceId,
+        binaryPath: optionString("binaryPath"),
+        cwd,
+        priority,
+      });
   }
 }
 

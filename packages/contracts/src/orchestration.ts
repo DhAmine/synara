@@ -18,6 +18,7 @@ import {
   CursorModelOptions,
   DevinModelOptions,
   DroidModelOptions,
+  CustomAcpModelOptions,
   GrokModelOptions,
   OpenCodeModelOptions,
   OmpModelOptions,
@@ -102,6 +103,7 @@ export const ProviderKind = Schema.Literals([
   "pi",
   "devin",
   "omp",
+  "customAcp",
 ]);
 export type ProviderKind = typeof ProviderKind.Type;
 
@@ -179,6 +181,9 @@ function inferProviderFromInstanceId(instanceId: string): ProviderKind | undefin
   }
   if (lowerInstanceId.startsWith("opencode") || lowerInstanceId.startsWith("open_code")) {
     return "opencode";
+  }
+  if (lowerInstanceId.startsWith("customacp")) {
+    return "customAcp";
   }
   if (lowerInstanceId.startsWith("omp")) {
     return "omp";
@@ -328,6 +333,14 @@ export const OmpModelSelection = Schema.Struct({
 });
 export type OmpModelSelection = typeof OmpModelSelection.Type;
 
+export const CustomAcpModelSelection = Schema.Struct({
+  provider: Schema.Literal("customAcp"),
+  instanceId: ProviderInstanceIdForDriver("customAcp"),
+  model: TrimmedNonEmptyString,
+  options: Schema.optional(CustomAcpModelOptions),
+});
+export type CustomAcpModelSelection = typeof CustomAcpModelSelection.Type;
+
 export const DevinModelSelection = Schema.Struct({
   provider: Schema.Literal("devin"),
   instanceId: ProviderInstanceIdForDriver("devin"),
@@ -344,6 +357,7 @@ const ModelSelectionByProvider = Schema.Union([
   AntigravityModelSelection,
   GrokModelSelection,
   DroidModelSelection,
+  CustomAcpModelSelection,
   OpenCodeModelSelection,
   PiModelSelection,
   OmpModelSelection,
@@ -460,6 +474,14 @@ export const OmpProviderStartOptions = Schema.Struct({
   environment: Schema.optional(ProcessEnvRecord),
 });
 
+export const CustomAcpProviderStartOptions = Schema.Struct({
+  // The agent's executable and launch arguments, e.g. `gemini --experimental-acp`.
+  binaryPath: Schema.optional(TrimmedNonEmptyString),
+  // Mutable so persisted composer drafts (DeepMutable) can hold it.
+  args: Schema.optional(Schema.mutable(Schema.Array(Schema.String))),
+  environment: Schema.optional(ProcessEnvRecord),
+});
+
 export const DevinProviderStartOptions = Schema.Struct({
   binaryPath: Schema.optional(TrimmedNonEmptyString),
   environment: Schema.optional(ProcessEnvRecord),
@@ -476,6 +498,7 @@ export const ProviderStartOptions = Schema.Struct({
   opencode: Schema.optional(OpenCodeProviderStartOptions),
   pi: Schema.optional(PiProviderStartOptions),
   omp: Schema.optional(OmpProviderStartOptions),
+  customAcp: Schema.optional(CustomAcpProviderStartOptions),
 });
 export type ProviderStartOptions = typeof ProviderStartOptions.Type;
 

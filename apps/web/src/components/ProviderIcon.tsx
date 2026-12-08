@@ -15,6 +15,7 @@ import {
 import type { ReactNode, SVGProps } from "react";
 
 import { CentralIcon } from "~/lib/central-icons";
+import { BotIcon } from "~/lib/icons";
 import { cn } from "~/lib/utils";
 import type { Icon } from "./Icons";
 
@@ -64,6 +65,8 @@ const OpenCodeProviderIcon = ({
 export const PROVIDER_ICON_COMPONENT_BY_PROVIDER: Record<ProviderKind, Icon> = {
   ...PROVIDER_GLYPHS,
   opencode: OpenCodeProviderIcon,
+  // A custom ACP agent can be any CLI, so it gets a generic agent glyph.
+  customAcp: BotIcon,
 };
 
 export type ProviderIconProps = Omit<SVGProps<SVGSVGElement>, "ref"> & {

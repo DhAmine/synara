@@ -125,7 +125,6 @@ describe("desktopIdentity", () => {
       entryUrl: "synara-remote://app/index.html",
       userDataDirectoryName: "synara-remote",
       defaultHomeDirectoryName: ".synara-remote",
-      defaultAccountUrl: "https://synara-account-api-trial.synara-orgs.workers.dev",
       usesScriptedUpdates: false,
     });
     expect(SYNARA_REMOTE_BUNDLE_ID).toBe("com.emanueledipietro.synara.remote");

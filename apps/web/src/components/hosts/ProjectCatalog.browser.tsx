@@ -22,12 +22,6 @@ vi.mock("~/store", () => ({
   useStore: (select: (value: unknown) => unknown) =>
     select({ projects: [], threadsHydrated: false }),
 }));
-vi.mock("~/lib/accountReactQuery", () => ({
-  accountStatusQueryOptions: () => ({
-    queryKey: ["catalog-fixture-account"],
-    queryFn: () => ({ state: "signed-out" }),
-  }),
-}));
 vi.mock("~/lib/projectCatalog/navigation", () => ({ openCatalogCheckout: fixture.open }));
 import { emptyCatalog, type CatalogCheckout } from "~/lib/projectCatalog/model";
 import { projectCatalogKey, saveProjectCatalog } from "~/lib/projectCatalog/storage";

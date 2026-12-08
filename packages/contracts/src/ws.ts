@@ -20,19 +20,7 @@ import {
   CanvasChatSelectionInput,
   CanvasTurnActivityInput,
 } from "./canvasLibrary";
-import {
-  AccountSaveInboxRecapInput,
-  ListSavedInboxRecapsInput,
-  SavedInboxRecapIdInput,
-} from "./inboxRecaps";
-import { RemoteAgentCall } from "./remoteAgentGateway";
-import {
-  RemoteThreadHandoffInput,
-  RemoteThreadHandoffReceiveInput,
-  RemoteThreadHandoffSource,
-  RemoteThreadHandoffWorkspaceInput,
-} from "./remoteThreadHandoff";
-import { RemoteAccessInput } from "./remotePairing";
+
 import { Schema, Struct } from "effect";
 import { ServerDesktopUpdateInput } from "./desktopUpdate";
 import { EditorDebugStartInput, EditorDebugActionInput, EditorDebugPollInput } from "./editorDebug";
@@ -52,23 +40,8 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas";
 
-import {
-  ACCOUNT_NAME_MAX_LENGTH,
-  AccountHost,
-  AccountDeleteInput,
-  AccountAuthenticateOtpInput,
-  AccountBeginSsoInput,
-  AccountCompleteSsoInput,
-  AccountOpenVerificationUrlInput,
-  AccountSendOtpInput,
-  AccountUpdateProfileInput,
-  AccountUploadAvatarInput,
-} from "./account";
-import { LinkDeviceApproveRequest } from "./hostAuth";
-import { EndHostSessionInput } from "./hostSessions";
-import { HostsConnectInput, HostsDisconnectInput } from "./hostConnection";
-import { ConfirmSyncKeyPairingRequest, SyncKeyPairingRequest } from "./hostSecrets";
-import { AccountUsageSummaryInput } from "./accountUsage";
+import { ACCOUNT_NAME_MAX_LENGTH, AccountHost } from "./account";
+
 import {
   AutomationCancelRunInput,
   AutomationArchiveRunInput,
@@ -340,11 +313,6 @@ export type HostsEnrollmentResult = typeof HostsEnrollmentResult.Type;
 // ── WebSocket RPC Method Names ───────────────────────────────────────
 
 export const WS_METHODS = {
-  agentGatewayCall: "agentGateway.call",
-  remoteThreadHandoff: "orchestration.remoteThreadHandoff",
-  remoteThreadHandoffExport: "orchestration.remoteThreadHandoffExport",
-  remoteThreadHandoffReceive: "orchestration.remoteThreadHandoffReceive",
-  remoteThreadHandoffWorkspace: "orchestration.remoteThreadHandoffWorkspace",
   // Project registry methods
   projectsDiscoverScripts: "projects.discoverScripts",
   projectsListDirectories: "projects.listDirectories",
@@ -519,45 +487,6 @@ export const WS_METHODS = {
   providerReadPlugin: "provider.readPlugin",
   providerListModels: "provider.listModels",
   providerListAgents: "provider.listAgents",
-
-  // Account (Synara account session brokered by the server)
-  accountStatus: "account.status",
-  accountSendOtp: "account.sendOtp",
-  accountAuthenticateOtp: "account.authenticateOtp",
-  accountBeginSso: "account.beginSso",
-  accountCompleteSso: "account.completeSso",
-  accountCancelSso: "account.cancelSso",
-  accountUsageSummary: "account.usageSummary",
-  accountSaveInboxRecap: "account.saveInboxRecap",
-  accountListInboxRecaps: "account.listInboxRecaps",
-  accountDeleteInboxRecap: "account.deleteInboxRecap",
-  accountUpdateProfile: "account.updateProfile",
-  accountUploadAvatar: "account.uploadAvatar",
-  accountDeleteAvatar: "account.deleteAvatar",
-  accountDelete: "account.delete",
-  accountSignOut: "account.signOut",
-  accountOpenVerificationUrl: "account.openVerificationUrl",
-
-  // Hosts (owner-only account state brokered by the server)
-  hostsList: "hosts.list",
-  hostsUpdate: "hosts.update",
-  hostsDelete: "hosts.delete",
-  hostsListDevices: "hosts.listDevices",
-  hostsRevokeDevice: "hosts.revokeDevice",
-  hostsApproveDeviceLink: "hosts.approveDeviceLink",
-  hostsRequestGrant: "hosts.requestGrant",
-  hostsEnrollment: "hosts.enrollment",
-  hostsUnlinkLocalHost: "hosts.unlinkLocalHost",
-  hostsListSessions: "hosts.listSessions",
-  hostsEndSession: "hosts.endSession",
-  hostsBeginSyncKeyPairing: "hosts.beginSyncKeyPairing",
-  hostsOfferSyncKey: "hosts.offerSyncKey",
-  hostsReceiveSyncKey: "hosts.receiveSyncKey",
-  hostsConfirmSyncKey: "hosts.confirmSyncKey",
-  hostsRemoteAccess: "hosts.remoteAccess",
-  hostsConnect: "hosts.connect",
-  hostsDisconnect: "hosts.disconnect",
-  hostsListConnections: "hosts.listConnections",
 
   // Automation methods
   automationList: "automation.list",
@@ -919,51 +848,6 @@ const WebSocketRequestBody = Schema.Union([
   tagRequestBody(WS_METHODS.providerReadPlugin, ProviderReadPluginInput),
   tagRequestBody(WS_METHODS.providerListModels, ProviderListModelsInput),
   tagRequestBody(WS_METHODS.providerListAgents, ProviderListAgentsInput),
-
-  // Account
-  tagRequestBody(WS_METHODS.accountStatus, Schema.Struct({})),
-  tagRequestBody(WS_METHODS.accountSendOtp, AccountSendOtpInput),
-  tagRequestBody(WS_METHODS.accountAuthenticateOtp, AccountAuthenticateOtpInput),
-  tagRequestBody(WS_METHODS.accountBeginSso, AccountBeginSsoInput),
-  tagRequestBody(WS_METHODS.accountCompleteSso, AccountCompleteSsoInput),
-  tagRequestBody(WS_METHODS.accountCancelSso, AccountCompleteSsoInput),
-  tagRequestBody(WS_METHODS.accountUsageSummary, AccountUsageSummaryInput),
-  tagRequestBody(WS_METHODS.accountSaveInboxRecap, AccountSaveInboxRecapInput),
-  tagRequestBody(WS_METHODS.accountListInboxRecaps, ListSavedInboxRecapsInput),
-  tagRequestBody(WS_METHODS.accountDeleteInboxRecap, SavedInboxRecapIdInput),
-  tagRequestBody(WS_METHODS.accountUpdateProfile, AccountUpdateProfileInput),
-  tagRequestBody(WS_METHODS.accountUploadAvatar, AccountUploadAvatarInput),
-  tagRequestBody(WS_METHODS.accountDeleteAvatar, Schema.Struct({})),
-  tagRequestBody(WS_METHODS.accountDelete, AccountDeleteInput),
-  tagRequestBody(WS_METHODS.accountSignOut, Schema.Struct({})),
-  tagRequestBody(WS_METHODS.accountOpenVerificationUrl, AccountOpenVerificationUrlInput),
-
-  tagRequestBody(WS_METHODS.agentGatewayCall, RemoteAgentCall),
-  tagRequestBody(WS_METHODS.remoteThreadHandoff, RemoteThreadHandoffInput),
-  tagRequestBody(WS_METHODS.remoteThreadHandoffExport, RemoteThreadHandoffSource),
-  tagRequestBody(WS_METHODS.remoteThreadHandoffReceive, RemoteThreadHandoffReceiveInput),
-  tagRequestBody(WS_METHODS.remoteThreadHandoffWorkspace, RemoteThreadHandoffWorkspaceInput),
-
-  // Hosts
-  tagRequestBody(WS_METHODS.hostsList, Schema.Struct({})),
-  tagRequestBody(WS_METHODS.hostsUpdate, HostsUpdateInput),
-  tagRequestBody(WS_METHODS.hostsDelete, HostsHostInput),
-  tagRequestBody(WS_METHODS.hostsListDevices, Schema.Struct({})),
-  tagRequestBody(WS_METHODS.hostsRevokeDevice, HostsRevokeDeviceInput),
-  tagRequestBody(WS_METHODS.hostsApproveDeviceLink, LinkDeviceApproveRequest),
-  tagRequestBody(WS_METHODS.hostsRequestGrant, HostsHostInput),
-  tagRequestBody(WS_METHODS.hostsEnrollment, Schema.Struct({})),
-  tagRequestBody(WS_METHODS.hostsUnlinkLocalHost, Schema.Struct({})),
-  tagRequestBody(WS_METHODS.hostsListSessions, Schema.Struct({})),
-  tagRequestBody(WS_METHODS.hostsEndSession, EndHostSessionInput),
-  tagRequestBody(WS_METHODS.hostsBeginSyncKeyPairing, Schema.Struct({})),
-  tagRequestBody(WS_METHODS.hostsOfferSyncKey, SyncKeyPairingRequest),
-  tagRequestBody(WS_METHODS.hostsReceiveSyncKey, Schema.Struct({})),
-  tagRequestBody(WS_METHODS.hostsConfirmSyncKey, ConfirmSyncKeyPairingRequest),
-  tagRequestBody(WS_METHODS.hostsRemoteAccess, RemoteAccessInput),
-  tagRequestBody(WS_METHODS.hostsConnect, HostsConnectInput),
-  tagRequestBody(WS_METHODS.hostsDisconnect, HostsDisconnectInput),
-  tagRequestBody(WS_METHODS.hostsListConnections, Schema.Struct({})),
 
   // Automation methods
   tagRequestBody(WS_METHODS.automationList, AutomationListInput),

@@ -6,7 +6,6 @@ import { createElement } from "react";
 import { QueryClient, QueryClientProvider, hashKey } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
 
-import { watchAccountIdentityChanges } from "./lib/accountReactQuery";
 import { attachRendererIdleMemoryReclamationBridge } from "./lib/rendererIdleMemoryReclamationBridge";
 import { routeTree } from "./routeTree.gen";
 import { StoreProvider } from "./store";
@@ -17,11 +16,6 @@ export function getRouter(history: RouterHistory) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { queryKeyHashFn: (key) => hashKey(windowQueryNamespace(key)) } },
   });
-  // Evicts account-scoped caches whenever the signed-in identity changes —
-  // including switches this client only observes through a status refetch
-  // (an account switch performed by another renderer against the shared
-  // server). Lives as long as the QueryClient, so never unsubscribed.
-  watchAccountIdentityChanges(queryClient);
   registerExecutionSwitchGuard({
     recover: () => {
       const resume = recoverWorkspaceEditors(queryClient);

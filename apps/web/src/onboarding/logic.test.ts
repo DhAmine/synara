@@ -35,42 +35,10 @@ const RECONCILE_BASE = {
 } as const;
 
 describe("onboarding steps", () => {
-  const FULL = resolveOnboardingSteps({
-    remoteAvailable: true,
-    offerAccount: true,
-    signedIn: true,
-    offerImport: false,
-  });
+  const FULL = resolveOnboardingSteps({ offerImport: false });
 
-  it("shows only the local steps when this build cannot pair a phone", () => {
-    expect(
-      resolveOnboardingSteps({
-        remoteAvailable: false,
-        offerAccount: true,
-        signedIn: true,
-        offerImport: false,
-      }),
-    ).toEqual(["welcome", "agents", "tasks", "ready"]);
-  });
-
-  it("offers the account step only to a signed-out user and pairing only once signed in", () => {
-    expect(
-      resolveOnboardingSteps({
-        remoteAvailable: true,
-        offerAccount: true,
-        signedIn: false,
-        offerImport: false,
-      }),
-    ).toEqual(["welcome", "agents", "tasks", "pocket", "account", "ready"]);
-    expect(
-      resolveOnboardingSteps({
-        remoteAvailable: true,
-        offerAccount: false,
-        signedIn: true,
-        offerImport: false,
-      }),
-    ).toEqual(["welcome", "agents", "tasks", "pocket", "pair", "ready"]);
-    expect(FULL).toEqual(["welcome", "agents", "tasks", "pocket", "account", "pair", "ready"]);
+  it("shows the local steps", () => {
+    expect(FULL).toEqual(["welcome", "agents", "tasks", "ready"]);
   });
 
   it("clamps navigation at both ends", () => {
@@ -78,20 +46,6 @@ describe("onboarding steps", () => {
     expect(nextOnboardingStep(FULL, "ready")).toBe("ready");
     expect(previousOnboardingStep(FULL, "agents")).toBe("welcome");
     expect(previousOnboardingStep(FULL, "welcome")).toBe("welcome");
-  });
-
-  it("skips steps this run does not show, even from a step that just left the list", () => {
-    const signedOut = resolveOnboardingSteps({
-      remoteAvailable: true,
-      offerAccount: true,
-      signedIn: false,
-      offerImport: false,
-    });
-    expect(nextOnboardingStep(signedOut, "account")).toBe("ready");
-    expect(previousOnboardingStep(signedOut, "ready")).toBe("account");
-    // Signing out on the pairing step drops it from the list; navigation still resolves.
-    expect(nextOnboardingStep(signedOut, "pair")).toBe("ready");
-    expect(previousOnboardingStep(signedOut, "pair")).toBe("account");
   });
 
   it("places the import step after the agents while a Codex or Claude Code scan can still find work", () => {
@@ -104,25 +58,12 @@ describe("onboarding steps", () => {
     expect(resolveOnboardingImportOffer({ importProviderConnected: false, scan: "found" })).toBe(
       false,
     );
-    const withImport = resolveOnboardingSteps({
-      remoteAvailable: false,
-      offerAccount: true,
-      signedIn: true,
-      offerImport: true,
-    });
+    const withImport = resolveOnboardingSteps({ offerImport: true });
     expect(withImport).toEqual(["welcome", "agents", "import", "tasks", "ready"]);
     // A scan that ends empty while the step is open moves on to the next step.
-    expect(
-      nextOnboardingStep(
-        resolveOnboardingSteps({
-          remoteAvailable: false,
-          offerAccount: true,
-          signedIn: true,
-          offerImport: false,
-        }),
-        "import",
-      ),
-    ).toBe("tasks");
+    expect(nextOnboardingStep(resolveOnboardingSteps({ offerImport: false }), "import")).toBe(
+      "tasks",
+    );
   });
 });
 

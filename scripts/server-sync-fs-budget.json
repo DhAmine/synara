@@ -21,7 +21,7 @@
     "reason": "Startup-only one-way Stable to Beta import; excluded from the streaming hot path.",
     "references": {
       "readFileSync": 1,
-      "writeFileSync": 2,
+      "writeFileSync": 1,
       "renameSync": 5,
       "lstatSync": 7,
       "mkdirSync": 4,

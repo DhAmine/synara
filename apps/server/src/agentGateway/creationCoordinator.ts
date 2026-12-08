@@ -11,7 +11,6 @@ import {
   type ChatAttachment,
   type MessageId,
   type ModelSelection,
-  type RemoteAgentCallerPolicy,
   type OrchestrationThreadShell,
   type ProviderInteractionMode,
   type ProviderKind,
@@ -19,6 +18,7 @@ import {
   type SynaraCreateThreadsInput,
   type SynaraCreateThreadsResult,
 } from "@synara/contracts";
+import type { RemoteAgentCallerPolicy } from "./toolRuntime.ts";
 import { buildPromptThreadTitleFallback } from "@synara/shared/chatThreads";
 import { WORKTREE_BRANCH_PREFIX } from "@synara/shared/git";
 import { parseGitHubRepositoryNameWithOwnerFromPullRequestUrl } from "@synara/shared/githubRepository";

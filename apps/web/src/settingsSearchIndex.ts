@@ -359,42 +359,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "settings:externalMCPIntegrations",
     keywords: ["settings:pairCodexClaudeAndOtherLocalMCPClientsWith"],
   },
-  {
-    id: "connections:this-computer",
-    section: "connections",
-    title: "Control this computer",
-    keywords: [
-      "Devices that can control this Mac or computer. allow connections add iphone ipad qr code pairing approve revoke access trusted devices",
-    ],
-    target: null,
-  },
-  {
-    id: "connections:other-computers",
-    section: "connections",
-    title: "Control other devices",
-    keywords: [
-      "Computers you can control from this one. host server laptop connect open remote relay back to this computer disconnect forget pairing code share workspace discoverable",
-    ],
-    target: null,
-  },
-  {
-    id: "connections:ssh",
-    section: "connections",
-    title: "SSH",
-    keywords: [
-      "Link a headless machine with a short code, or forward the SSH port. device code link approve vps cli browserless",
-    ],
-    target: null,
-  },
-  {
-    id: "connections:advanced",
-    section: "connections",
-    title: "Account devices and sessions",
-    keywords: [
-      "Advanced: devices signed in to your account, active sessions, and unlinking this machine. revoke sign out lost stolen last used end session unlink",
-    ],
-    target: null,
-  },
 ];
 
 const SETTINGS_SECTION_LABEL_BY_ID = new Map<SettingsSectionId, string>(

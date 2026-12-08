@@ -138,7 +138,6 @@ describe("runBetaImportIfRequested", () => {
         ok: true,
       });
       expect(readFileSync(join(source, "state.sqlite"))).toEqual(original);
-      expect(existsSync(join(destination, "remote-suspended-after-import.json"))).toBe(true);
       expect(existsSync(join(destination, "environment-id"))).toBe(existing);
       for (const name of remoteFiles) {
         expect(existsSync(join(destination, "secrets", name))).toBe(existing);

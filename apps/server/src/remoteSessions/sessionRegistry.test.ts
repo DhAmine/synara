@@ -1,7 +1,5 @@
 import { once } from "node:events";
 import WebSocket, { WebSocketServer } from "ws";
-import { HostDialError } from "../hostConnections/dialer";
-import { classifyConnectionFailure } from "../hostConnections/failure";
 import { HOST_SESSION_CLOSE_REVOKED } from "@synara/contracts";
 import type { HostAuthorizationSnapshot } from "@synara/contracts";
 import { describe, expect, it, vi } from "vitest";
@@ -134,14 +132,6 @@ describe("RemoteSessionRegistry", () => {
         else registry.closeAll();
         const [code] = (await closed) as [number];
         expect(code).toBe(lifecycle === "access-disabled" ? HOST_SESSION_CLOSE_REVOKED : 1012);
-        expect(
-          classifyConnectionFailure(
-            new HostDialError("Peer closed during handshake", {
-              stage: "handshake",
-              closeCode: code,
-            }),
-          ),
-        ).toBe(lifecycle === "access-disabled" ? "revoked" : "reconnecting");
         expect(registry.size).toBe(0);
       } finally {
         client.terminate();

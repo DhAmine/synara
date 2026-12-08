@@ -45,7 +45,6 @@ export function fakeProjectionSnapshotQuery(
     getThreadDetailWithoutActivitiesById: unused,
     getThreadMentionContextById: unused,
     getThreadDetailForExportById: unused,
-    readThreadForRemoteHandoff: unused,
     getThreadDetailSnapshotById: unused,
     ...overrides,
   };

@@ -9,17 +9,9 @@ import {
 } from "./desktopUpdateRpc";
 import { QueuedTurnPromotionRepository } from "./persistence/Services/QueuedTurnPromotions";
 import { AutomationRepository } from "./persistence/Services/AutomationRepository";
-import { RemoteAgentResult } from "@synara/contracts";
 import { parseComputerInvocation } from "@synara/shared/computerInvocation";
-import { superviseHostConnections } from "./hostConnections/supervisor";
-import { remoteConnectionsUnavailableReason } from "./remoteFeaturePolicy";
-import { accountStateDirectory } from "./accountAuth";
 import { REMOTE_NATIVE_UNAVAILABLE } from "@synara/shared/remoteCapabilities";
-import { AuthControlPlane } from "./auth/Services/AuthControlPlane";
-import { RemoteDeviceTrustRepository } from "./persistence/Services/RemoteDeviceTrust";
-import { makeRemoteAccessManagement, remotePairingChannel } from "./remotePairing/management";
-import { RemoteHostTrustRepository } from "./persistence/Services/RemoteHostTrust";
-import { readAccountCredentials, accountApiIssuer } from "./accountAuth";
+
 import { EditorDebugService } from "./editor/debugService";
 import type { EditorLanguageService } from "./editor/languageService";
 import { requireNativeEditor } from "./editor/nativeEditorGate";
@@ -44,7 +36,6 @@ import {
   DEVICE_WS_METHODS,
   ORCHESTRATION_WS_METHODS,
   ORCHESTRATION_STREAM_OVERFLOW_CODE,
-  REMOTE_THREAD_HANDOFF_COMMAND_PREFIX,
   ThreadId,
   WS_BOOTSTRAP_METHOD,
   WS_BOOTSTRAP_PATH,
@@ -91,7 +82,6 @@ import {
   Option,
   Path,
   Queue,
-  Schedule,
   Schema,
   Scope,
   Stream,
@@ -100,7 +90,6 @@ import * as Arr from "effect/Array";
 import { Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
 import { RpcSerialization, RpcServer } from "effect/unstable/rpc";
 
-import { createAccountSession } from "./accountSession";
 import { AutomationService } from "./automation/Services/AutomationService";
 import { TodoService } from "./todo/Services/TodoService";
 import { isServerBetaFeatureEnabled } from "./betaFeatureGate";
@@ -223,8 +212,7 @@ import {
   makeDispatchCommandNormalizer,
   withoutRemoteResumeComputerGrant,
 } from "./orchestration/dispatchCommandNormalization";
-import { makeRemoteThreadHandoffHandlers } from "./orchestration/remoteThreadHandoff";
-import { OrchestrationCommandReceiptRepository } from "./persistence/Services/OrchestrationCommandReceipts";
+
 import { sanitizeOrchestrationEventProviderOptions } from "./orchestration/providerOptionsSecurity";
 import { prepareQuitResume } from "./orchestration/quitResume";
 import { makeImportThreadHandler } from "./orchestration/importThreadRoute";
@@ -293,16 +281,11 @@ import {
   WsConnectionSessionsLive,
   type WsConnectionSession,
 } from "./wsConnectionSessions";
-import { makeAccountRpcHandlers } from "./wsAccountRpc";
 import { makeMcpConnectorRpcHandlers } from "./wsMcpConnectorRpc";
 import { makeJiraRpcHandlers } from "./wsJiraRpc";
 import { JiraService } from "./jira/Services/JiraService";
-import { makeHostsRpcHandlers } from "./wsHostsRpc";
 import { RemoteSessionRegistryService } from "./remoteSessions/sessionRegistry";
-import { HostConnectionRegistryService } from "./hostConnections/registry";
-import { makeHostConnectionsPort } from "./hostConnections/port";
-import { makeSshHostRuntime } from "./hostConnections/sshHostRuntime";
-import { version as serverVersion } from "../package.json" with { type: "json" };
+
 import { isOwnerRole, projectProviderStatusesForWsSession } from "./wsOwnerOnly";
 import {
   negotiateWsCompatibility,
@@ -699,7 +682,6 @@ const makeWsRpcHandlersLayer = () =>
       const workspaceEntries = yield* WorkspaceEntries;
       const workspaceFileSystem = yield* WorkspaceFileSystem;
       const threadDiagnostics = yield* ThreadDiagnosticsQuery;
-      const remoteSessions = yield* RemoteSessionRegistryService;
       const eventStore = yield* OrchestrationEventStore;
       const providerRuntimeEvents = yield* ProviderRuntimeEventRepository;
       const readOwnerThreadDiagnostics = makeOwnerThreadDiagnosticReader({
@@ -719,13 +701,6 @@ const makeWsRpcHandlersLayer = () =>
       // group without a device engine; the handlers below then refuse cleanly
       // with the same unsupported-platform answer the backend would give.
       const deviceService = Option.getOrUndefined(yield* Effect.serviceOption(DeviceService));
-      // One per server, not per connection: it owns the credential file, and
-      // the pending sign-in attempts it tracks have to outlive the WebSocket
-      // that started them so a reconnecting client can still complete one.
-      const accountSession = createAccountSession({
-        baseDir: config.baseDir,
-        ...(config.devUrl ? { devUrl: config.devUrl } : {}),
-      });
       const computerService = Option.getOrUndefined(yield* Effect.serviceOption(ComputerService));
       const connectionSessions = yield* WsConnectionSessions;
       const computerInterests = new ComputerEventInterests(connectionSessions.onClose);
@@ -1440,158 +1415,6 @@ const makeWsRpcHandlersLayer = () =>
         toRpcError: toWsRpcError,
       });
 
-      /**
-       * The account RPCs are owner-only, entirely — reads included; see
-       * wsAccountRpc.ts, which owns the guard, the error mappings, and the
-       * handler bodies.
-       */
-      const accountRpcHandlers = makeAccountRpcHandlers({
-        accountSession,
-        openBrowser: (url) => open.openBrowser(url),
-      });
-      const hostConnectionRegistry = yield* HostConnectionRegistryService;
-      const hostTrust = yield* RemoteHostTrustRepository;
-      const deviceTrust = yield* RemoteDeviceTrustRepository;
-      const authControlPlane = yield* AuthControlPlane;
-      const readRemoteAccountBinding = async () => {
-        const credentials = await readAccountCredentials(
-          accountStateDirectory(config.baseDir, config.devUrl),
-        );
-        if (!credentials?.userId) return undefined;
-        const local = await Effect.runPromise(serverEnvironment.getDescriptor);
-        return {
-          controllerEnvironmentId: local.environmentId,
-          accountAuthority: accountApiIssuer(credentials.accountUrl),
-          userId: credentials.userId,
-          organizationId: credentials.organizationId,
-        };
-      };
-      const sshHosts = makeSshHostRuntime({
-        config,
-        desktopVersion: serverVersion,
-        readBinding: readRemoteAccountBinding,
-      });
-      const threadHandoff = makeRemoteThreadHandoffHandlers({
-        environment: serverEnvironment,
-        registry: hostConnectionRegistry,
-        projection: projectionReadModelQuery,
-        receipts: yield* OrchestrationCommandReceiptRepository,
-        discovery: providerDiscoveryService,
-        settings: serverSettings,
-        fileSystem,
-        git,
-        stateDir: config.stateDir,
-        worktreesDir: config.worktreesDir,
-        awaitReady: runtimeStartup.awaitCommandReady,
-        readAccountBinding: readRemoteAccountBinding,
-        isPairedHost: async (environmentId, hostId) => {
-          if (sshHosts.isSshHost(hostId)) {
-            return (await sshHosts.listPaired()).some(
-              (pairing) => pairing.hostId === hostId && pairing.environmentId === environmentId,
-            );
-          }
-          const binding = await readRemoteAccountBinding();
-          if (!binding) return false;
-          const row = await Effect.runPromise(hostTrust.get(binding, environmentId));
-          return Boolean(row?.pairedAt && row.hostId === hostId);
-        },
-        dispatch: dispatchOrchestrationCommand,
-      });
-      const hostConnections = makeHostConnectionsPort({
-        accountSession,
-        registry: hostConnectionRegistry,
-        sshHosts,
-        sshExecutionScope: async (environmentId) => {
-          const binding = await readRemoteAccountBinding();
-          return binding
-            ? {
-                environmentId,
-                channel: remotePairingChannel(),
-                accountAuthority: binding.accountAuthority,
-                userId: binding.userId,
-                organizationId: binding.organizationId,
-              }
-            : undefined;
-        },
-        setDesired: async (hostId, desired) => {
-          const binding = await readRemoteAccountBinding();
-          if (binding) await Effect.runPromise(hostTrust.setDesired(binding, hostId, desired));
-        },
-        listPaired: async () => {
-          const binding = await readRemoteAccountBinding();
-          if (!binding) return [];
-          return (await Effect.runPromise(hostTrust.listPaired(binding))).map(
-            ({ hostId, environmentId }) => ({ hostId, environmentId }),
-          );
-        },
-        listDesired: async () => {
-          const binding = await readRemoteAccountBinding();
-          if (!binding) return [];
-          return (await Effect.runPromise(hostTrust.listDesired(binding))).map(
-            ({ hostId, environmentId, label }) => ({ hostId, environmentId, label }),
-          );
-        },
-        readTrust: async (host) => {
-          const credentials = await readAccountCredentials(
-            accountStateDirectory(config.baseDir, config.devUrl),
-          );
-          if (!credentials?.userId) return undefined;
-          const local = await Effect.runPromise(serverEnvironment.getDescriptor);
-          const trusted = await Effect.runPromise(
-            hostTrust.get(
-              {
-                controllerEnvironmentId: local.environmentId,
-                accountAuthority: accountApiIssuer(credentials.accountUrl),
-                userId: credentials.userId,
-                organizationId: credentials.organizationId,
-              },
-              host.environmentId,
-            ),
-          );
-          return trusted?.pairedAt && trusted.hostId === host.id
-            ? {
-                ...trusted,
-                executionScope: {
-                  environmentId: trusted.environmentId,
-                  channel: trusted.channel,
-                  accountAuthority: accountApiIssuer(credentials.accountUrl),
-                  userId: credentials.userId,
-                  organizationId: credentials.organizationId,
-                },
-              }
-            : undefined;
-        },
-      });
-      if (!remoteConnectionsUnavailableReason(config.stateDir)) {
-        const stopConnections = superviseHostConnections(hostConnections, hostConnectionRegistry);
-        yield* Effect.addFinalizer(() => Effect.sync(stopConnections));
-        yield* runtimeStartup.awaitCommandReady.pipe(
-          Effect.andThen(
-            threadHandoff.reapWorkspace.pipe(
-              Effect.ignore,
-              Effect.repeat(Schedule.spaced("10 minutes")),
-            ),
-          ),
-          Effect.ignore,
-          Effect.forkScoped,
-        );
-      }
-      const hostsRpcHandlers = makeHostsRpcHandlers({
-        remoteAccess: makeRemoteAccessManagement({
-          config,
-          environment: serverEnvironment,
-          control: authControlPlane,
-          devices: deviceTrust,
-          hosts: hostTrust,
-          account: accountSession,
-          connections: hostConnectionRegistry,
-          sshHosts,
-        }),
-        accountSession,
-        remoteSessions,
-        hostConnections,
-        sshHosts,
-      });
       const tasksEnabled = isServerBetaFeatureEnabled("tasks");
       const tasksUnavailableError = () =>
         new WsRpcError({
@@ -1723,34 +1546,9 @@ const makeWsRpcHandlersLayer = () =>
       });
 
       return AdmittedWsFeatureRpcGroup.of({
-        [WS_METHODS.remoteThreadHandoff]: (request) =>
-          rpcEffect(threadHandoff.handoff(request), "Conversation handoff failed."),
-        [WS_METHODS.remoteThreadHandoffExport]: (request) =>
-          rpcEffect(threadHandoff.exportToPeer(request), "Conversation handoff export failed."),
-        [WS_METHODS.remoteThreadHandoffReceive]: (request) =>
-          rpcEffect(threadHandoff.receiveFromPeer(request), "Conversation handoff import failed."),
-        [WS_METHODS.remoteThreadHandoffWorkspace]: (request) =>
-          rpcEffect(threadHandoff.workspaceFromPeer(request), "Workspace handoff failed."),
-        [WS_METHODS.agentGatewayCall]: (call) =>
-          rpcEffect(
-            Effect.gen(function* () {
-              const principal = yield* CurrentManagedAttachmentPrincipal;
-              if (!agentGateway?.handleRemoteTool)
-                return yield* Effect.fail(
-                  new WsRpcError({ message: "Remote agent tools require an updated server." }),
-                );
-              const result = yield* agentGateway.handleRemoteTool(call, principal.ownerId);
-              return yield* Schema.decodeUnknownEffect(RemoteAgentResult)(result);
-            }),
-            "Remote agent tool failed",
-          ),
         [ORCHESTRATION_WS_METHODS.settleTurnDispatch]: ({ command }) =>
           rpcEffect(
             Effect.gen(function* () {
-              if (command.commandId.startsWith(REMOTE_THREAD_HANDOFF_COMMAND_PREFIX))
-                return yield* new WsRpcError({
-                  message: "This command ID is reserved by the server.",
-                });
               const { command: normalizedCommand } = yield* normalizeDispatchCommand({ command });
               const attachmentPrincipal = yield* CurrentManagedAttachmentPrincipal;
               return yield* runtimeStartup
@@ -1774,13 +1572,11 @@ const makeWsRpcHandlersLayer = () =>
             Effect.gen(function* () {
               // Only the authenticated receiver may assign cross-computer provenance or receipts.
               if (
-                command.commandId.startsWith(REMOTE_THREAD_HANDOFF_COMMAND_PREFIX) ||
-                (command.type === "thread.meta.update" &&
-                  command.handoff?.sourceEnvironmentId !== undefined)
+                command.type === "thread.meta.update" &&
+                command.handoff?.sourceEnvironmentId !== undefined
               )
                 return yield* new WsRpcError({
-                  message:
-                    "Cross-computer handoff metadata and command IDs are reserved by the server.",
+                  message: "Cross-computer handoff metadata is reserved by the server.",
                 });
               const principal = yield* CurrentManagedAttachmentPrincipal;
               if (
@@ -3313,8 +3109,6 @@ const makeWsRpcHandlersLayer = () =>
           rpcEffect(providerDiscoveryService.listModels(input), "Failed to list models"),
         [WS_METHODS.providerListAgents]: (input) =>
           rpcEffect(providerDiscoveryService.listAgents(input), "Failed to list agents"),
-        ...accountRpcHandlers,
-        ...hostsRpcHandlers,
         [WS_METHODS.automationList]: (input) =>
           rpcEffect(automationService.list(input), "Failed to list automations"),
         [WS_METHODS.automationGetMemory]: ({ automationId }) =>

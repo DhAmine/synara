@@ -1,7 +1,3 @@
-import {
-  accountProfileSyncUnavailableReason,
-  remoteConnectionsUnavailableReason,
-} from "../../remoteFeaturePolicy";
 import { desktopFlavorFromBundleId } from "@synara/shared/betaFeatures";
 import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@synara/contracts";
 import { Effect, FileSystem, Layer, Path, Random } from "effect";
@@ -81,7 +77,6 @@ export const makeServerEnvironment = Effect.fn(function* () {
 
   const environmentId = EnvironmentId.makeUnsafe(environmentIdRaw);
   const machineId = yield* Effect.promise(() => readMachineId());
-  const remoteUnavailableReason = remoteConnectionsUnavailableReason(serverConfig.stateDir);
   const flavor = desktopFlavorFromBundleId(process.env.SYNARA_DESKTOP_BUNDLE_ID);
   const descriptor: ExecutionEnvironmentDescriptor = {
     channel:
@@ -100,10 +95,9 @@ export const makeServerEnvironment = Effect.fn(function* () {
     capabilities: {
       desktopUpdates: desktopUpdateBridgeAvailable(),
       repositoryIdentity: true,
-      accountProfileSync: accountProfileSyncUnavailableReason() === undefined,
-      remoteConnections: remoteUnavailableReason === undefined,
-      remoteResources: remoteUnavailableReason === undefined,
-      ...(remoteUnavailableReason ? { remoteUnavailableReason } : {}),
+      accountProfileSync: false,
+      remoteConnections: false,
+      remoteResources: false,
       composerPredictions: true,
     },
     ...(machineId ? { machineId } : {}),

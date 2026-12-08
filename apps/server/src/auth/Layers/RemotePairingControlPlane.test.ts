@@ -1,28 +1,13 @@
-import http from "node:http";
-import { once } from "node:events";
-import { WebSocketServer } from "ws";
-import { generateDeviceKey, exportPublicJwk } from "@synara/shared/deviceKey";
-import { initializeRemoteTlsIdentity, remoteTlsAnchor } from "../../remoteTransport/certificates";
-import { RemoteTlsServer } from "../../remoteTransport/tunnel";
-import { acceptRemotePairing } from "../../remotePairing/gateway";
-import { pairRemoteHost } from "../../remotePairing/client";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  EnvironmentId,
-  GRANT_JWT_TYP,
-  HOST_CONNECT_SCOPE,
-  SYNARA_RELAY_AUDIENCE,
-  type RemotePairingDevice,
-  type RemoteTrustScope,
-} from "@synara/contracts";
+import { EnvironmentId, type RemotePairingDevice, type RemoteTrustScope } from "@synara/contracts";
 import { Effect, Layer } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
-import { calculateJwkThumbprint, exportJWK, generateKeyPair, SignJWT } from "jose";
-import { HostGrantVerifier } from "../../hostAuth/grantVerifier";
-import { describe, expect, it, vi } from "vitest";
+import { calculateJwkThumbprint, exportJWK, generateKeyPair } from "jose";
+
+import { describe, expect, it } from "vitest";
 import { ServerConfig } from "../../config";
 import { SqlitePersistenceMemory } from "../../persistence/Layers/Sqlite";
 import { RemoteDeviceTrustRepositoryLive } from "../../persistence/Layers/RemoteDeviceTrust";
@@ -41,10 +26,6 @@ const scope: RemoteTrustScope = {
   userId: "owner",
   organizationId: "personal-org",
 };
-const pairingClockCases = [
-  [20, false],
-  [90, true],
-] as const;
 
 function layers(database = SqlitePersistenceMemory) {
   return Layer.mergeAll(
@@ -259,130 +240,6 @@ describe("remote pairing through the durable auth control plane", () => {
       await fs.rm(directory, { recursive: true, force: true });
     }
   });
-  it.each(pairingClockCases)("handles a client clock %d seconds ahead", async (lead, rejected) => {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "synara-pair-flow-"));
-    try {
-      const identity = await initializeRemoteTlsIdentity(
-        path.join(directory, "tls.json"),
-        scope.environmentId,
-      );
-      const anchor = remoteTlsAnchor(identity);
-      const pairingScope = { ...scope, rootFingerprint: anchor.rootFingerprint };
-      const key = await generateDeviceKey();
-      const publicJwk = await exportPublicJwk(key);
-      const deviceJkt = await calculateJwkThumbprint(publicJwk);
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const control = yield* AuthControlPlane;
-          const trust = yield* RemoteDeviceTrustRepository;
-          const invitation = yield* control.remotePairing.create(pairingScope);
-          yield* Effect.promise(async () => {
-            const server = http.createServer((_request, response) => response.end("ok"));
-            const websocket = new WebSocketServer({ server, perMessageDeflate: false });
-            const tunnel = new RemoteTlsServer({
-              identity,
-              accept: (socket) =>
-                acceptRemotePairing(socket, pairingScope, control.remotePairing, trust),
-            });
-            websocket.on("connection", (socket) => tunnel.accept(socket));
-            server.listen(0, "127.0.0.1");
-            await once(server, "listening");
-            const address = server.address() as { port: number };
-            const hostId = "10000000-0000-4000-8000-000000000001";
-            const abort = new AbortController();
-            let pairing: Promise<void> | undefined;
-            const setIssuedAt = SignJWT.prototype.setIssuedAt;
-            const setExpirationTime = SignJWT.prototype.setExpirationTime;
-            const proofIssuedAt = Math.floor(Date.now() / 1_000) + lead;
-            const clientClock = vi
-              .spyOn(SignJWT.prototype, "setIssuedAt")
-              .mockImplementationOnce(function (this: SignJWT) {
-                return setIssuedAt.call(this, proofIssuedAt);
-              });
-            const clientExpiry = vi
-              .spyOn(SignJWT.prototype, "setExpirationTime")
-              .mockImplementationOnce(function (this: SignJWT) {
-                return setExpirationTime.call(this, proofIssuedAt + 60);
-              });
-            const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-            try {
-              pairing = pairRemoteHost({
-                host: {
-                  id: hostId,
-                  environmentId: scope.environmentId,
-                  endpoints: [{ url: `http://127.0.0.1:${address.port}`, transport: "lan" }],
-                },
-                anchor,
-                bundle: {
-                  v: 2,
-                  ...pairingScope,
-                  ...anchor,
-                  environmentId: scope.environmentId,
-                  ...invitation,
-                  hostId,
-                  label: "Host",
-                  channel: "dev",
-                },
-                identity: { userId: scope.userId, key, publicJwk },
-                label: "Client laptop",
-                signal: abort.signal,
-                requestGrant: async () => "routing-only-grant",
-              });
-              if (rejected) {
-                await expect(pairing).rejects.toThrow();
-                expect(warn).toHaveBeenCalledWith(
-                  "[synara] Reliability issue: remote.pairing_clock_skew",
-                );
-                const invitations = await Effect.runPromise(
-                  control.remotePairing.list(pairingScope),
-                );
-                expect(invitations[0]?.pendingDevice).toBeNull();
-                return;
-              }
-              // A rejected proof can close the channel before the first status poll.
-              void pairing.catch(() => {});
-              // Observe the proof-driven request at the owner control plane before approving it.
-              await vi.waitFor(async () => {
-                const pending = await Effect.runPromise(control.remotePairing.list(pairingScope));
-                expect(pending[0]?.pendingDevice?.deviceJkt).toBe(deviceJkt);
-              });
-              expect(
-                await Effect.runPromise(trust.authorize(pairingScope, deviceJkt)),
-              ).toBeUndefined();
-              expect(
-                await Effect.runPromise(
-                  control.remotePairing.approve(pairingScope, invitation.inviteId, "wrong-key"),
-                ),
-              ).toBe(false);
-              expect(
-                await Effect.runPromise(
-                  control.remotePairing.approve(pairingScope, invitation.inviteId, deviceJkt),
-                ),
-              ).toBe(true);
-              await pairing;
-              expect(
-                (await Effect.runPromise(trust.authorize(pairingScope, deviceJkt)))?.generation,
-              ).toBe(1);
-            } finally {
-              clientClock.mockRestore();
-              clientExpiry.mockRestore();
-              warn.mockRestore();
-              abort.abort();
-              await pairing?.catch(() => {});
-              tunnel.close();
-              for (const socket of websocket.clients) socket.terminate();
-              websocket.close();
-              server.closeAllConnections();
-              await new Promise<void>((resolve) => server.close(() => resolve()));
-            }
-          });
-        }).pipe(Effect.provide(layers()), Effect.scoped),
-      );
-    } finally {
-      await fs.rm(directory, { recursive: true, force: true });
-    }
-  });
-
   it("pauses connections without forgetting devices and keeps the switch across approvals", async () => {
     const peer = await device();
     const other = await device();
@@ -420,160 +277,5 @@ describe("remote pairing through the durable auth control plane", () => {
         ).toBe("2026-10-06T12:00:00.000Z");
       }).pipe(Effect.provide(layers()), Effect.scoped),
     );
-  });
-
-  describe("owner-grant pairing", () => {
-    const hostId = "10000000-0000-4000-8000-000000000001";
-    const apiIssuer = "https://accounts.example.test/api/v1";
-
-    async function pairWithGrant(input: {
-      grant: (deviceJkt: string, apiKey: CryptoKey) => Promise<string>;
-      allowConnections?: boolean;
-    }) {
-      const directory = await fs.mkdtemp(path.join(os.tmpdir(), "synara-grant-pair-"));
-      const identity = await initializeRemoteTlsIdentity(
-        path.join(directory, "tls.json"),
-        scope.environmentId,
-      );
-      const anchor = remoteTlsAnchor(identity);
-      const pairingScope = { ...scope, rootFingerprint: anchor.rootFingerprint };
-      const key = await generateDeviceKey();
-      const publicJwk = await exportPublicJwk(key);
-      const deviceJkt = await calculateJwkThumbprint(publicJwk);
-      const api = await generateKeyPair("EdDSA", { extractable: true });
-      const apiJwk = await exportJWK(api.publicKey);
-      const grants = new HostGrantVerifier({
-        apiIssuer,
-        environmentId: scope.environmentId,
-        hostId,
-        ownerUserId: scope.userId,
-        getApiJwks: async () => ({
-          keys: [
-            { kty: "OKP", crv: "Ed25519", x: apiJwk.x!, kid: "api-1", alg: "EdDSA", use: "sig" },
-          ],
-        }),
-      });
-      try {
-        return await Effect.runPromise(
-          Effect.gen(function* () {
-            const control = yield* AuthControlPlane;
-            const trust = yield* RemoteDeviceTrustRepository;
-            if (input.allowConnections === false)
-              yield* trust.setAllowConnections(pairingScope, false);
-            const invitation = yield* control.remotePairing.create(pairingScope);
-            return yield* Effect.promise(async () => {
-              const server = http.createServer((_request, response) => response.end("ok"));
-              const websocket = new WebSocketServer({ server, perMessageDeflate: false });
-              const tunnel = new RemoteTlsServer({
-                identity,
-                accept: (socket) =>
-                  acceptRemotePairing(socket, pairingScope, control.remotePairing, trust, grants),
-              });
-              websocket.on("connection", (socket) => tunnel.accept(socket));
-              server.listen(0, "127.0.0.1");
-              await once(server, "listening");
-              const address = server.address() as { port: number };
-              const abort = new AbortController();
-              let routed = 0;
-              let pairing: Promise<"approved" | Error> | undefined;
-              try {
-                pairing = pairRemoteHost({
-                  host: {
-                    id: hostId,
-                    environmentId: scope.environmentId,
-                    endpoints: [{ url: `http://127.0.0.1:${address.port}`, transport: "lan" }],
-                  },
-                  anchor,
-                  bundle: {
-                    v: 2,
-                    ...pairingScope,
-                    ...anchor,
-                    environmentId: scope.environmentId,
-                    ...invitation,
-                    hostId,
-                    label: "Host",
-                    channel: "dev",
-                  },
-                  identity: { userId: scope.userId, key, publicJwk },
-                  label: "Owner phone",
-                  signal: abort.signal,
-                  // The first grant only routes the channel; the next one rides in the proof.
-                  requestGrant: async () =>
-                    routed++ === 0 ? "routing-only-grant" : input.grant(deviceJkt, api.privateKey),
-                }).then(
-                  () => "approved" as const,
-                  (error: Error) => error,
-                );
-                await vi.waitFor(async () => {
-                  const pending = await Effect.runPromise(control.remotePairing.list(pairingScope));
-                  expect(pending[0]?.pendingDevice?.deviceJkt).toBe(deviceJkt);
-                });
-                const outcome = await Promise.race([
-                  pairing,
-                  new Promise<"pending">((resolve) => setTimeout(() => resolve("pending"), 300)),
-                ]);
-                return {
-                  outcome,
-                  devices: await Effect.runPromise(trust.list(pairingScope)),
-                  authorized: await Effect.runPromise(trust.authorize(pairingScope, deviceJkt)),
-                };
-              } finally {
-                abort.abort();
-                await pairing;
-                tunnel.close();
-                for (const socket of websocket.clients) socket.terminate();
-                websocket.close();
-                server.closeAllConnections();
-                await new Promise<void>((resolve) => server.close(() => resolve()));
-              }
-            });
-          }).pipe(Effect.provide(layers()), Effect.scoped),
-        );
-      } finally {
-        await fs.rm(directory, { recursive: true, force: true });
-      }
-    }
-
-    const ownerGrant =
-      (overrides: { jkt?: string; sub?: string } = {}) =>
-      (deviceJkt: string, apiKey: CryptoKey) =>
-        new SignJWT({
-          hostId,
-          environmentId: scope.environmentId,
-          cnf: { jkt: overrides.jkt ?? deviceJkt },
-          scope: [HOST_CONNECT_SCOPE],
-        })
-          .setProtectedHeader({ alg: "EdDSA", typ: GRANT_JWT_TYP, kid: "api-1" })
-          .setIssuer(apiIssuer)
-          .setSubject(overrides.sub ?? scope.userId)
-          .setAudience(SYNARA_RELAY_AUDIENCE)
-          .setIssuedAt()
-          .setExpirationTime("60s")
-          .setJti(crypto.randomUUID())
-          .sign(apiKey);
-
-    it("approves the owner's own device in one step", async () => {
-      const result = await pairWithGrant({ grant: ownerGrant() });
-      expect(result.outcome).toBe("approved");
-      expect(result.authorized?.generation).toBe(1);
-      expect(result.devices.map((entry) => entry.enrolledVia)).toEqual(["qr"]);
-    });
-
-    it.each([
-      ["no grant", () => Promise.reject(new Error("grant unavailable"))],
-      ["a grant for another key", ownerGrant({ jkt: "another-device" })],
-      ["another account's grant", ownerGrant({ sub: "someone-else" })],
-    ])("keeps owner approval for %s", async (_label, grant) => {
-      const result = await pairWithGrant({ grant });
-      expect(result.outcome).toBe("pending");
-      expect(result.authorized).toBeUndefined();
-      expect(result.devices).toEqual([]);
-    });
-
-    it("does not auto-approve while connections are off", async () => {
-      const result = await pairWithGrant({ grant: ownerGrant(), allowConnections: false });
-      expect(result.outcome).toBe("pending");
-      expect(result.devices).toEqual([]);
-    });
   });
 });

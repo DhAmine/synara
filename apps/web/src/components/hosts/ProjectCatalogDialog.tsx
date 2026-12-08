@@ -1,5 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
-import { accountStatusQueryOptions } from "~/lib/accountReactQuery";
 import { useEffect, useState } from "react";
 import { useStore } from "~/store";
 import { ensureNativeApi } from "~/nativeApi";
@@ -53,7 +51,6 @@ function loadInitialCatalog(): {
 }
 
 export function ProjectCatalogDialog({ onClose }: { onClose: () => void }) {
-  useQuery(accountStatusQueryOptions());
   const context = readExecutionContext();
   const projects = useStore((store) => store.projects);
   const hydrated = useStore((store) => store.threadsHydrated);

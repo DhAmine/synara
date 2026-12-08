@@ -14,7 +14,6 @@ import { createOpencodeClient } from "@opencode-ai/sdk/v2";
 import { parseCheckpointFilesFromUnifiedDiff } from "./checkpointing/Diffs.ts";
 import { withOpenCodeV2Client } from "./provider/openCodeV2Client.ts";
 import { runProcess } from "./processRunner.ts";
-import { verifyRemoteTlsRuntime } from "./remoteTransport/runtimeSmoke";
 import { verifyEditorLanguageRuntime } from "./editor/runtimeSmoke";
 
 import { loadAcpSdk } from "./provider/acp/AcpSdk.ts";
@@ -94,7 +93,6 @@ async function verifyOfflineCompactorRuntime(): Promise<void> {
 const smokeMode = process.env.SYNARA_RUNTIME_SMOKE;
 const piOnly = smokeMode === "pi-absent" || smokeMode === "pi-installed";
 if (!piOnly) {
-  await verifyRemoteTlsRuntime();
   if (smokeMode === "remote-tls") process.exit(0);
 
   // Running these external imports from app.asar exposes peers that the

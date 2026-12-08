@@ -5,23 +5,16 @@
 // Layer: Web UI illustration (aria-hidden)
 
 import type { ProviderKind } from "@synara/contracts";
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { ProviderIcon } from "~/components/ProviderIcon";
 import { useTranslation } from "~/i18n";
 import { CheckIcon, CircleCheckIcon, LoaderCircleIcon, TriangleAlertIcon } from "~/lib/icons";
 import { cn } from "~/lib/utils";
-import {
-  IPHONE_HEIGHT,
-  IPHONE_WIDTH,
-  IosInboxScreen,
-  IosNotificationBanner,
-  IphoneMock,
-} from "./IphoneMock";
+
 import { ONBOARDING_LIVE_COLOR, ONBOARDING_STAGE_CARD_CLASS_NAME } from "./stageTokens";
 
 export const TASKS_STAGE_SIZE = { width: 1000, height: 400 } as const;
-export const POCKET_STAGE_SIZE = { width: 1000, height: 480 } as const;
 
 function WindowDots() {
   return (
@@ -63,7 +56,6 @@ function Positioned(props: {
 const SAMPLE_PROJECT = "synara-web";
 const SAMPLE_URL = "localhost:3000/login";
 const SAMPLE_DIFF_FILE = "src/auth/callback.ts";
-const SAMPLE_APPROVAL_COMMAND = "$ bun run db:migrate --env staging";
 const SEED_TASK_TITLE = "onboarding:stageTaskSeed";
 
 const TASKS: ReadonlyArray<{
@@ -247,114 +239,6 @@ export function TasksIllustration() {
           </div>
         </div>
       </Positioned>
-    </div>
-  );
-}
-
-const POCKET_PHONE_SCALE = 0.8;
-
-/** Step "pocket": the same approval on this computer and on the iPhone. */
-export function PocketIllustration(props: { readonly host: string }) {
-  const { t } = useTranslation();
-  return (
-    <div aria-hidden className="relative size-full">
-      <Positioned x={20} y={150} width={460} riseDelayMs={80}>
-        <div className={cn("flex flex-col", ONBOARDING_STAGE_CARD_CLASS_NAME)}>
-          <div className="flex items-center gap-3 border-b border-border px-4 py-3">
-            <WindowDots />
-            <span className="text-ui text-foreground">{t(SEED_TASK_TITLE)}</span>
-            <span className="flex items-center gap-1 font-mono text-ui-xs text-muted-foreground">
-              <ProviderIcon provider="opencode" className="size-3" />
-              OpenCode
-            </span>
-          </div>
-          <div className="flex flex-col gap-3 p-4">
-            <p className="text-ui text-foreground">{t("onboarding:stageAgentMessage")}</p>
-            <div className="flex flex-col gap-2.5 rounded-xl border border-warning/25 bg-warning/6 p-3.5">
-              <span className="text-ui-sm font-medium text-warning">
-                {t("automation:approval_needed")}
-              </span>
-              <code className="font-mono text-ui-sm text-foreground">
-                {SAMPLE_APPROVAL_COMMAND}
-              </code>
-              <span className="flex gap-2">
-                <span className="rounded-lg bg-foreground px-3 py-1.5 text-ui-sm text-background">
-                  {t("automation:approval_approve")}
-                </span>
-                <span className="rounded-lg border border-border px-3 py-1.5 text-ui-sm text-foreground">
-                  {t("common:deny")}
-                </span>
-              </span>
-            </div>
-          </div>
-        </div>
-      </Positioned>
-
-      <svg
-        className="absolute"
-        style={{ left: 480, top: 280, width: 140, height: 2 }}
-        viewBox="0 0 140 2"
-      >
-        <line
-          x1="0"
-          y1="1"
-          x2="140"
-          y2="1"
-          stroke={ONBOARDING_LIVE_COLOR}
-          strokeOpacity="0.5"
-          strokeDasharray="3 4"
-          className="scene-fade-in"
-          style={{ animationDelay: "500ms" }}
-        />
-      </svg>
-      {/* The approval travelling out to the phone. */}
-      <span
-        className="scene-packet absolute size-1.5 rounded-full"
-        style={
-          {
-            left: 480,
-            top: 278,
-            backgroundColor: ONBOARDING_LIVE_COLOR,
-            animationDelay: "900ms",
-            "--scene-travel-x": "134px",
-          } as CSSProperties
-        }
-      />
-
-      <Positioned x={492} y={268} width={110} riseDelayMs={560} className="flex justify-center">
-        <span
-          className="rounded-full border bg-background px-2.5 py-1 font-mono text-ui-xs"
-          style={{ borderColor: `${ONBOARDING_LIVE_COLOR}66`, color: ONBOARDING_LIVE_COLOR }}
-        >
-          {t("onboarding:stageRemote")}
-        </span>
-      </Positioned>
-
-      <div
-        className="absolute origin-top-left"
-        style={{
-          left: 640,
-          top: 40,
-          width: IPHONE_WIDTH,
-          height: IPHONE_HEIGHT,
-          transform: `scale(${POCKET_PHONE_SCALE})`,
-        }}
-      >
-        <div className="scene-rise size-full" style={{ animationDelay: "380ms" }}>
-          <IphoneMock>
-            <IosInboxScreen
-              host={props.host}
-              needsYou={1}
-              banner={
-                <IosNotificationBanner
-                  title={t("onboarding:stageBannerTitle", { task: t(SEED_TASK_TITLE) })}
-                  body={t("onboarding:stageBannerBody")}
-                />
-              }
-            />
-          </IphoneMock>
-        </div>
-      </div>
     </div>
   );
 }

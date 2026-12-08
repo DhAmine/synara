@@ -1,6 +1,6 @@
 import { readWorkspaceFrame } from "../lib/hosts/workspaceFrame";
 import { subscribeWorkspaceKeybindings } from "../lib/hosts/workspaceKeybindings";
-import { onControllerStateChange } from "../lib/hosts/connectionClients";
+
 import { EditorDirtyRouteGuard } from "../components/EditorDirtyRouteGuard";
 import {
   ORCHESTRATION_STREAM_OVERFLOW_CODE,
@@ -63,8 +63,6 @@ import {
   isSessionOrLatestTurnRunning,
   isSessionOrLatestTurnStartingOrRunning,
 } from "../session-logic";
-import { GlobalAccountDialogs } from "../components/account/GlobalAccountDialogs";
-import { HostDiscoverabilityPrompt } from "../components/hosts/HostDiscoverabilityPrompt";
 import { SETTINGS_TARGETS } from "../settingsNavigation";
 const ShortcutsDialog = lazy(() => import("../components/ShortcutsDialog"));
 import { readSidebarUiState } from "../components/Sidebar.uiState";
@@ -76,7 +74,6 @@ import { useGitProgressToastPreview } from "../components/useGitProgressToastPre
 import { resolveAndPersistPreferredEditor } from "../editorPreferences";
 import { useFeatureFlags } from "../featureFlags";
 import { useFocusedChatContext } from "../focusedChatContext";
-import { invalidateAccountStatus } from "../lib/accountReactQuery";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import {
   invalidateProviderUsageQueries,
@@ -405,10 +402,6 @@ function RootRouteView() {
           <ProviderModelDiscoveryWarmer />
           <GlobalShortcutsDialog />
           <BrowserVaultDialog />
-          <GlobalAccountDialogs />
-          {/* Mounted globally because the host it asks about registers itself
-              at sign-in, wherever the user happens to be in the app. */}
-          {!readWorkspaceFrame() && <HostDiscoverabilityPrompt />}
           <TaskCompletionNotifications />
           {/* Subscribes only while the host serves the canvas (Synara Pro). */}
           <CanvasEventBridge />
@@ -3254,9 +3247,6 @@ function EventRouter() {
         });
       }
     });
-    const unsubControllerState = onControllerStateChange((state) => {
-      if (state === "open") void invalidateAccountStatus(queryClient).catch(() => undefined);
-    });
     const unsubServerSettingsUpdated = onServerSettingsUpdated((payload) => {
       const previousSettings = queryClient.getQueryData<ServerSettingsView>(
         serverQueryKeys.settings(),
@@ -3471,7 +3461,6 @@ function EventRouter() {
       unsubServerConfigUpdated();
       unsubWorkspaceKeybindings?.();
       unsubProviderStatusesUpdated();
-      unsubControllerState();
       unsubTransportOpenCount();
       unsubServerSettingsUpdated();
     };

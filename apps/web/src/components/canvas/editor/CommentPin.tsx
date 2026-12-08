@@ -6,7 +6,7 @@ import { AgentBotIcon, PersonIcon, Tick02Icon } from "~/lib/icons";
 import { formatRelativeTime } from "~/lib/relativeTime";
 import { cn } from "~/lib/utils";
 import { useStore } from "~/store";
-import { useProfileIdentity } from "../../profile/useProfileIdentity";
+import { useProfileName } from "../../profile/useProfileName";
 import { ProviderIcon } from "../../ProviderIcon";
 
 /** Edge of the on-canvas pin, in screen pixels; its bottom-left corner is the anchor point. */
@@ -16,7 +16,7 @@ type AgentAuthor = Extract<CanvasCommentAuthor, { kind: "agent" }>;
 
 /** First letter of the signed-in (or locally named) user, or null when no name is known. */
 export function useCommentUserInitial(): string | null {
-  const { name } = useProfileIdentity({ name: "", handle: "" });
+  const { name } = useProfileName("");
   return name.trim() ? accountInitial(name) : null;
 }
 

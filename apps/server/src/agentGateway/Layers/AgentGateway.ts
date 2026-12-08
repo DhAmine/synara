@@ -1,9 +1,7 @@
 import { makeCanvasLibraryTools } from "../canvasLibraryTools";
 import { LEAN_FEATURES } from "@synara/shared/leanFeatures";
-import { GatewayToolError } from "../toolRuntime.ts";
-import { makeRemoteAwareTools, receiveRemoteTool } from "../remoteTools";
+
 import { ServerEnvironment } from "../../environment/Services/ServerEnvironment";
-import { HostConnectionRegistryService } from "../../hostConnections/registry";
 import { ProjectionThreadMessageRepository } from "../../persistence/Services/ProjectionThreadMessages.ts";
 /**
  * AgentGatewayLive - Synara app-control MCP tool surface.
@@ -22,7 +20,6 @@ import { ProjectionThreadMessageRepository } from "../../persistence/Services/Pr
  */
 import { computerSpaceDesignationForMessages } from "../../computer/computerSpaceDesignation.ts";
 import { randomUUID } from "node:crypto";
-import path from "node:path";
 
 import {
   COMPUTER_SETUP_REQUIRED_ACTIVITY_KIND,
@@ -108,7 +105,7 @@ import {
 import { deliverGatewayCompletions } from "../completionDelivery.ts";
 import { runGatewayScanLoop } from "../gatewayScanLoop.ts";
 import { recoverInterruptedAgentGatewayOperations } from "../startupRecovery.ts";
-import { appendThreadCreationRecap, makeCreateThreadsHandler } from "../creationCoordinator.ts";
+import { makeCreateThreadsHandler } from "../creationCoordinator.ts";
 import { makeHubWorkGateway } from "../hubWorkGateway";
 import { OrchestrationCommandReceiptRepository } from "../../persistence/Services/OrchestrationCommandReceipts";
 import { QueuedTurnPromotionRepository } from "../../persistence/Services/QueuedTurnPromotions";
@@ -202,9 +199,6 @@ function readThreadGoalArg(args: Record<string, unknown>): string {
 export const makeAgentGateway = Effect.gen(function* () {
   const credentials = yield* AgentGatewayCredentials;
   const environment = Option.getOrUndefined(yield* Effect.serviceOption(ServerEnvironment));
-  const connections = Option.getOrUndefined(
-    yield* Effect.serviceOption(HostConnectionRegistryService),
-  );
   const snapshotQuery = yield* ProjectionSnapshotQuery;
   const orchestrationEngine = yield* OrchestrationEngineService;
   const automationService = yield* AutomationService;
@@ -1968,30 +1962,7 @@ export const makeAgentGateway = Effect.gen(function* () {
     const handleMcpPost = makeAgentGatewayMcpTransport({
       credentials,
       snapshotQuery,
-      tools:
-        environment && connections
-          ? makeRemoteAwareTools({
-              tools,
-              environment,
-              connections,
-              requireThreadShell,
-              appendThreadCreationRecap: (input) =>
-                appendThreadCreationRecap(orchestrationEngine, input),
-              assertRemoteWriteAllowed: (callerThreadId) =>
-                Effect.gen(function* () {
-                  const principal = yield* projectAgentService.resolvePrincipalForThread(
-                    ThreadId.makeUnsafe(callerThreadId),
-                  );
-                  if (principal.kind === "coordinator" || principal.kind === "worker")
-                    return yield* Effect.fail(
-                      new GatewayToolError(
-                        "capability_denied",
-                        "Hub coordinators and workers cannot delegate across computers; their ownership is local to the hub.",
-                      ),
-                    );
-                }),
-            })
-          : tools,
+      tools,
       onCapabilityDenied: surfaceCapabilityDenial,
       // Namespace-insensitive: a session that never saw the catalog reaches
       // for prefixed spellings (synara_computer_click,
@@ -2010,17 +1981,6 @@ export const makeAgentGateway = Effect.gen(function* () {
   };
 
   return {
-    ...(environment
-      ? {
-          handleRemoteTool: (call, peerOwnerId) =>
-            receiveRemoteTool({
-              call,
-              peerOwnerId,
-              environment,
-              tools: getGatewayRuntime().tools,
-            }),
-        }
-      : {}),
     handleMcpPost: (request) => getGatewayRuntime().handleMcpPost(request),
   } satisfies AgentGatewayShape;
 });

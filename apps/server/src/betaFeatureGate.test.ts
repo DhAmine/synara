@@ -11,10 +11,7 @@ import {
   SYNARA_DESKTOP_BUNDLE_ID_ENV,
   SYNARA_PRODUCTION_BUNDLE_ID,
 } from "@synara/shared/desktopIdentity";
-import {
-  ACCOUNT_INBOX_BETA_FEATURE,
-  DESIGN_CANVAS_BETA_FEATURE,
-} from "@synara/shared/betaFeatures";
+import { DESIGN_CANVAS_BETA_FEATURE } from "@synara/shared/betaFeatures";
 import { LEAN_FEATURES } from "@synara/shared/leanFeatures";
 
 const directories: string[] = [];
@@ -24,16 +21,6 @@ afterEach(async () => {
   await Promise.all(
     directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })),
   );
-});
-
-it.each([
-  [SYNARA_PRODUCTION_BUNDLE_ID, true],
-  [SYNARA_BETA_BUNDLE_ID, true],
-] as const)("allows saved Inbox recaps on the host bundle (%s)", async (bundleId, enabled) => {
-  vi.stubEnv(SYNARA_DESKTOP_BUNDLE_ID_ENV, bundleId);
-  vi.resetModules();
-  const { isServerBetaFeatureEnabled } = await import("./betaFeatureGate");
-  expect(isServerBetaFeatureEnabled(ACCOUNT_INBOX_BETA_FEATURE)).toBe(enabled);
 });
 
 it.each([SYNARA_PRODUCTION_BUNDLE_ID, SYNARA_BETA_BUNDLE_ID])(

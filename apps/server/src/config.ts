@@ -85,7 +85,6 @@ export interface ServerDerivedPaths {
   readonly providerEventLogPath: string;
   readonly terminalLogsDir: string;
   readonly environmentIdPath: string;
-  readonly hostIdentityPath: string;
 }
 
 /**
@@ -172,7 +171,6 @@ export const deriveServerPaths = Effect.fn(function* (
     providerEventLogPath: join(providerLogsDir, "events.log"),
     terminalLogsDir: join(logsDir, "terminals"),
     environmentIdPath: join(stateDir, "environment-id"),
-    hostIdentityPath: join(secretsDir, "host-identity.json"),
   };
 });
 

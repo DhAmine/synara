@@ -2,7 +2,6 @@ import type { KeepAwakeMode, ServerKeepAwakeState } from "@synara/contracts";
 import type { ReactNode } from "react";
 
 import type { DesktopKeepAwake } from "~/hooks/useDesktopKeepAwake";
-import { remoteAccessErrorMessage } from "~/lib/hosts/remoteAccess";
 import { localizedKeepAwakeModeOptions, keepAwakeStatusLabel } from "~/lib/keepAwake";
 import { SettingResetButton, SettingsSegmentedControl } from "./settings/SettingControls";
 import { SettingsRow, SettingsSection } from "./settings/SettingsPanelPrimitives";
@@ -85,10 +84,10 @@ export function RemoteAccessKeepAwakeRow({ keepAwake }: { keepAwake: DesktopKeep
               toastManager.add({
                 type: "error",
                 title: t("settings:keepAwake_remoteFailed"),
-                description: remoteAccessErrorMessage(
-                  cause,
-                  t("settings:keepAwake_remoteTryAgain"),
-                ),
+                description:
+                  cause instanceof Error && cause.message
+                    ? cause.message
+                    : t("settings:keepAwake_remoteTryAgain"),
               }),
             )
           }

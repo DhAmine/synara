@@ -86,7 +86,6 @@ import {
 } from "./wsTransport";
 import { emitWsCompatibilityIssue, emitWsTransportState } from "./wsTransportEvents";
 import { fetchExecutionResource } from "./lib/wsHttpUrl";
-import type { HostsApi } from "./lib/hosts/api";
 import { normalizeProjectImportCatalog } from "./projectImport/normalizeCatalog";
 
 export type { WsThreadStreamFailure } from "./wsTransport";
@@ -599,7 +598,7 @@ export function createWsNativeApi(): NativeApi {
   transport.onThreadStreamFailure((failure) => {
     threadStreamFailureListeners.emit(failure);
   });
-  const api: NativeApi & { hosts: HostsApi } = {
+  const api: NativeApi = {
     dialogs: {
       pickFolder: async () => {
         const context = readExecutionContext();
@@ -1039,68 +1038,6 @@ export function createWsNativeApi(): NativeApi {
       },
       onShellEvent: orchestrationShellEventListeners.subscribe,
       onThreadEvent: orchestrationThreadEventListeners.subscribe,
-    },
-    account: {
-      status: () => controller.request(WS_METHODS.accountStatus),
-      sendOtp: (input) => controller.request(WS_METHODS.accountSendOtp, input),
-      // The input carries the emailed code — a credential. Pass it straight
-      // through: do not wrap, retry, or log it, and do not keep it after the
-      // promise settles.
-      authenticateOtp: (input) => controller.request(WS_METHODS.accountAuthenticateOtp, input),
-      beginSso: (input) => controller.request(WS_METHODS.accountBeginSso, input),
-      // No deadline: the server waits on the browser callback for as long as
-      // the attempt lives. If the socket drops, the sign-in still completed
-      // server-side — re-querying `status` on reconnect recovers it.
-      completeSso: (input, options) =>
-        controller.request(WS_METHODS.accountCompleteSso, input, {
-          timeoutMs: null,
-          ...(options?.signal ? { signal: options.signal } : {}),
-        }),
-      cancelSso: (input) => controller.request(WS_METHODS.accountCancelSso, input),
-      usageSummary: (input) => controller.request(WS_METHODS.accountUsageSummary, input),
-      saveInboxRecap: (input) => controller.request(WS_METHODS.accountSaveInboxRecap, input),
-      listInboxRecaps: (input) => controller.request(WS_METHODS.accountListInboxRecaps, input),
-      deleteInboxRecap: (input) => controller.request(WS_METHODS.accountDeleteInboxRecap, input),
-      updateProfile: (input) => controller.request(WS_METHODS.accountUpdateProfile, input),
-      uploadAvatar: (input) => controller.request(WS_METHODS.accountUploadAvatar, input),
-      deleteAvatar: () => controller.request(WS_METHODS.accountDeleteAvatar),
-      deleteAccount: (input) => controller.request(WS_METHODS.accountDelete, input),
-      signOut: () => controller.request(WS_METHODS.accountSignOut),
-      openVerificationUrl: (input) =>
-        controller.request(WS_METHODS.accountOpenVerificationUrl, input),
-    },
-    hosts: {
-      remoteAccess: (input, options) =>
-        controller.request(
-          WS_METHODS.hostsRemoteAccess,
-          { request: input },
-          {
-            // Copying the SSH runtime over a slow uplink outlasts every other operation; the
-            // server allows 55 minutes for it.
-            timeoutMs: input.operation === "copy-ssh-runtime" ? 60 * 60_000 : 11 * 60_000,
-            ...(options?.signal ? { signal: options.signal } : {}),
-          },
-        ),
-      listHosts: () => controller.request(WS_METHODS.hostsList),
-      updateHost: (input) => controller.request(WS_METHODS.hostsUpdate, input),
-      deleteHost: (input) => controller.request(WS_METHODS.hostsDelete, input),
-      listDevices: () => controller.request(WS_METHODS.hostsListDevices),
-      revokeDevice: (input) => controller.request(WS_METHODS.hostsRevokeDevice, input),
-      approveDeviceLink: (input) => controller.request(WS_METHODS.hostsApproveDeviceLink, input),
-      requestGrant: (input) => controller.request(WS_METHODS.hostsRequestGrant, input),
-      enrollment: () => controller.request(WS_METHODS.hostsEnrollment),
-      unlinkLocalHost: () => controller.request(WS_METHODS.hostsUnlinkLocalHost),
-      listSessions: () => controller.request(WS_METHODS.hostsListSessions),
-      endSession: (input) => controller.request(WS_METHODS.hostsEndSession, input),
-      beginSyncKeyPairing: () => controller.request(WS_METHODS.hostsBeginSyncKeyPairing),
-      offerSyncKey: (input) => controller.request(WS_METHODS.hostsOfferSyncKey, input),
-      receiveSyncKey: () => controller.request(WS_METHODS.hostsReceiveSyncKey),
-      confirmSyncKey: (input) => controller.request(WS_METHODS.hostsConfirmSyncKey, input),
-      // Dialing races several transports with a 3s deadline and then does a
-      // two-round-trip handshake; the default RPC deadline is too tight.
-      connect: (input) => controller.request(WS_METHODS.hostsConnect, input, { timeoutMs: 30_000 }),
-      disconnect: (input) => controller.request(WS_METHODS.hostsDisconnect, input),
-      listConnections: () => controller.request(WS_METHODS.hostsListConnections),
     },
     projectAgent: {
       getOverview: (input) => executionRequest(WS_METHODS.projectAgentGetOverview, input),

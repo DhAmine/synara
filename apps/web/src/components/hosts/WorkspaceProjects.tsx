@@ -12,10 +12,8 @@ import { ThreadId } from "@synara/contracts";
 import { CentralIcon } from "../../lib/central-icons";
 import {
   ArchiveIcon,
-  DeviceComputerIcon,
   EllipsisIcon,
   GlobeIcon,
-  HandoffIcon,
   NewThreadIcon,
   PencilIcon,
   PinIcon,
@@ -58,19 +56,8 @@ import {
 } from "../sidebarThreadRowGestures";
 import { RenameThreadDialog } from "../RenameThreadDialog";
 import { RenameDialog } from "../RenameDialog";
-import {
-  Menu,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuSeparator,
-  MenuSub,
-  MenuSubTrigger,
-} from "../ui/menu";
-import {
-  ComposerPickerMenuPopup,
-  ComposerPickerMenuSubPopup,
-} from "../chat/ComposerPickerMenuPopup";
+import { Menu, MenuItem, MenuSeparator } from "../ui/menu";
+import { ComposerPickerMenuPopup } from "../chat/ComposerPickerMenuPopup";
 import { Kbd } from "../ui/kbd";
 import {
   SIDEBAR_CONTEXT_MENU_PANEL_CLASS_NAME,
@@ -101,7 +88,6 @@ import { cn, randomUUID } from "../../lib/utils";
 import { showUndoToast } from "../../lib/threadUndoToast";
 import { readNativeApi } from "../../nativeApi";
 import { useTranslation } from "~/i18n";
-import { useRemoteThreadHandoffMenu } from "./RemoteThreadHandoffDialog";
 
 type SortableProjectHandleProps = Pick<
   ReturnType<typeof useSortable>,
@@ -109,19 +95,6 @@ type SortableProjectHandleProps = Pick<
 >;
 
 type WorkspaceMenuState = { position: { x: number; y: number }; session: WorkspaceSession };
-
-/** Destination projects under one heading per computer, in menu order. */
-function groupHandoffChoicesByComputer<T extends { readonly computer: string }>(
-  choices: readonly T[],
-): [string, T[]][] {
-  const groups = new Map<string, T[]>();
-  for (const choice of choices) {
-    const group = groups.get(choice.computer);
-    if (group) group.push(choice);
-    else groups.set(choice.computer, [choice]);
-  }
-  return [...groups];
-}
 
 type WorkspaceRowMenuItem =
   | { label: string; icon: LucideIcon; onClick: () => void; separator?: boolean }
@@ -261,8 +234,6 @@ export function WorkspaceThreadActions({
   }) => ReactNode;
 }) {
   const href = useLocation({ select: (location) => location.href });
-  const { t } = useTranslation();
-  const readRemoteHandoffChoices = useRemoteThreadHandoffMenu();
   const { session, thread } = entry;
   const [menu, setMenu] = useState<WorkspaceMenuState | null>(null);
   const [renameSession, setRenameSession] = useState<WorkspaceSession | null>(null);
@@ -270,54 +241,6 @@ export function WorkspaceThreadActions({
   const online = Boolean(readAvailableWorkspaceNavigation(session)?.sidebar);
   const openMenu = (position: { x: number; y: number }) => setMenu({ position, session });
   const actionSession = menu?.session ?? session;
-  const handoffChoices = menu ? readRemoteHandoffChoices(thread, actionSession) : [];
-  const handoffLabel = t("chat:remoteHandoff_title");
-  const selectHandoff = (choice: (typeof handoffChoices)[number]) => {
-    setMenu(null);
-    choice.select();
-  };
-  const onlyHandoffChoice = handoffChoices.length === 1 ? handoffChoices[0] : undefined;
-  // One destination stays a plain row; several share one submenu, like the native chat menu.
-  const handoffMenuRow =
-    handoffChoices.length > 1 ? (
-      <MenuSub keepOpenOnFocusOut>
-        <MenuSubTrigger className={SIDEBAR_CONTEXT_MENU_ITEM_CLASS_NAME}>
-          <SidebarContextMenuIcon icon={HandoffIcon} />
-          <span className="min-w-0 truncate">{handoffLabel}</span>
-        </MenuSubTrigger>
-        <ComposerPickerMenuSubPopup className="max-w-80 min-w-48">
-          {groupHandoffChoicesByComputer(handoffChoices).map(([computer, choices], index) => (
-            <MenuGroup key={computer}>
-              {index > 0 ? <MenuSeparator /> : null}
-              <MenuGroupLabel className="flex min-w-0 items-center gap-2">
-                <DeviceComputerIcon className="size-3.5 shrink-0" aria-hidden="true" />
-                <span className="min-w-0 truncate">{computer}</span>
-              </MenuGroupLabel>
-              {choices.map((choice) => (
-                <MenuItem
-                  key={choice.id}
-                  aria-label={choice.label}
-                  title={choice.project}
-                  className={SIDEBAR_CONTEXT_MENU_ITEM_CLASS_NAME}
-                  onClick={() => selectHandoff(choice)}
-                >
-                  <SidebarContextMenuIcon icon={FolderIcon} />
-                  <span className="min-w-0 truncate">{choice.project}</span>
-                </MenuItem>
-              ))}
-            </MenuGroup>
-          ))}
-        </ComposerPickerMenuSubPopup>
-      </MenuSub>
-    ) : onlyHandoffChoice ? (
-      <MenuItem
-        className={SIDEBAR_CONTEXT_MENU_ITEM_CLASS_NAME}
-        onClick={() => selectHandoff(onlyHandoffChoice)}
-      >
-        <SidebarContextMenuIcon icon={HandoffIcon} />
-        <span className="min-w-0 truncate">{handoffLabel}</span>
-      </MenuItem>
-    ) : null;
   const runAction = (action: (actions: WorkspaceSidebarActions) => Promise<void> | void) => {
     void runWorkspaceSidebarAction(actionSession, action).catch(() => undefined);
   };
@@ -408,7 +331,6 @@ export function WorkspaceThreadActions({
       <WorkspaceRowMenu
         menu={menu}
         onClose={() => setMenu(null)}
-        hasSubmenu={handoffChoices.length > 1}
         items={[
           {
             label: "Rename chat",
@@ -421,7 +343,6 @@ export function WorkspaceThreadActions({
             onClick: () =>
               runAction((actions) => actions.setThreadPinned(thread.id, thread.isPinned !== true)),
           },
-          ...(handoffMenuRow ? [{ key: "remote-handoff", node: handoffMenuRow }] : []),
           ...(!thread.parentThreadId
             ? [
                 {

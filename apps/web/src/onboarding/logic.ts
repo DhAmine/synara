@@ -10,49 +10,16 @@
 import type { ProviderKind, ServerProviderStatus } from "@synara/contracts";
 
 /** Every step in display order; `resolveOnboardingSteps` picks the ones this run shows. */
-export const ONBOARDING_STEPS = [
-  "welcome",
-  "agents",
-  "import",
-  "tasks",
-  "pocket",
-  "account",
-  "pair",
-  "ready",
-] as const;
+export const ONBOARDING_STEPS = ["welcome", "agents", "import", "tasks", "ready"] as const;
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
 
 export interface OnboardingStepInputs {
-  /** The controller can host remote connections (iPhone pairing). */
-  readonly remoteAvailable: boolean;
-  /** The user was signed out when the tour opened, so the account step is worth showing. */
-  readonly offerAccount: boolean;
-  /** Signed in right now: pairing needs an account. */
-  readonly signedIn: boolean;
   /** Codex or Claude Code projects can be brought in (see `resolveOnboardingImportOffer`). */
   readonly offerImport: boolean;
 }
 
-/**
- * The remote steps only appear when this build can pair a phone. The account step is
- * latched from the moment the tour opened (signing in on it must not remove it from under
- * the user), while pairing follows the live sign-in state.
- */
 export function resolveOnboardingSteps(input: OnboardingStepInputs): readonly OnboardingStep[] {
-  return ONBOARDING_STEPS.filter((step) => {
-    switch (step) {
-      case "pocket":
-        return input.remoteAvailable;
-      case "account":
-        return input.remoteAvailable && input.offerAccount;
-      case "pair":
-        return input.remoteAvailable && input.signedIn;
-      case "import":
-        return input.offerImport;
-      default:
-        return true;
-    }
-  });
+  return ONBOARDING_STEPS.filter((step) => step !== "import" || input.offerImport);
 }
 
 export type OnboardingImportScan = "idle" | "scanning" | "found" | "empty" | "failed";

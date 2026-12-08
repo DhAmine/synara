@@ -1,5 +1,4 @@
 import { inspectSqliteMigrationBackup } from "./persistence/MigrationBackup";
-import { REMOTE_IMPORT_SUSPENSION_FILE } from "./remoteFeaturePolicy";
 // FILE: betaImport.ts
 // Purpose: Beta-side consumer of the stable app's "Copy my data to Beta" handoff.
 // Layer: Startup hook — runs before the beta server creates/opens its own database.
@@ -45,7 +44,8 @@ const EXCLUDED_STATE_ENTRIES = new Set([
   "environment-id",
   "remote-trust",
   "remote-connections.json",
-  REMOTE_IMPORT_SUSPENSION_FILE,
+  // Written by older builds that still shipped managed Remote.
+  "remote-suspended-after-import.json",
   "logs",
   "diagnostics",
   "environment-id",
@@ -432,12 +432,6 @@ export async function runBetaImportIfRequested(input: {
         input.latestMigrationId,
       );
       const copiedEntries = copyStateEntries(sourceStateDir, stagedStateDir, input.stateDir);
-      writeFileSync(
-        join(stagedStateDir, REMOTE_IMPORT_SUSPENSION_FILE),
-        JSON.stringify({ version: 1, reason: "stable-import" }),
-        { mode: 0o600 },
-      );
-      copiedEntries.push(REMOTE_IMPORT_SUSPENSION_FILE);
       commitStagedImport(stagedStateDir, input.stateDir, copiedEntries);
     } finally {
       rmSync(stagedRoot, { recursive: true, force: true });

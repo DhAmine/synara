@@ -1,29 +1,24 @@
 // FILE: OnboardingDialog.tsx
-// Purpose: First-run onboarding as a full-window experience: welcome → agents → tasks →
-//          pocket → account → pair → ready, over the character-built landscape. Remote
-//          steps appear only when this build can pair a phone; pairing only once signed in.
-//          Owns step navigation and the per-run results the final receipt reads.
+// Purpose: First-run onboarding as a full-window experience: welcome → agents → import →
+//          tasks → ready, over the character-built landscape. Owns step navigation and the per-run results the final receipt reads.
 // Layer: Web UI overlay (mounted once from the root route)
 
 import type { ProjectImportProvider, ProviderKind } from "@synara/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { APP_BASE_NAME } from "~/branding";
-import { ProfileSetupForm } from "~/components/account/OnboardingDialog";
 import { useAnnouncementSheetSlot } from "~/components/announcementSheetSlot";
 import { CHAT_SURFACE_HEADER_HEIGHT_CLASS } from "~/components/chat/chatHeaderControls";
-import { Button } from "~/components/ui/button";
+
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
 import { isElectron } from "~/env";
-import { useAccount } from "~/hooks/useAccount";
 import { useTranslation } from "~/i18n";
 import {
   DESKTOP_TOP_BAR_TRAFFIC_LIGHT_GUTTER_CLASS,
   useDesktopTopBarWindowControlsGutterClassName,
   useHasDesktopLeadingWindowControls,
 } from "~/hooks/useDesktopTopBarGutter";
-import { readExecutionContext } from "~/lib/hosts/executionContext";
-import { CircleCheckIcon } from "~/lib/icons";
+
 import { cn, isMacNavigatorPlatform } from "~/lib/utils";
 import { useProjectImportDialogStore } from "~/projectImport/projectImportDialogStore";
 import { VISIBLE_PROVIDER_DESCRIPTORS } from "../betaFeatures";
@@ -40,16 +35,9 @@ import { useOnboardingDialogStore } from "./onboardingDialogStore";
 import { OnboardingScreen } from "./OnboardingScreen";
 import { FitStage } from "./stage/FitStage";
 import { PROVIDER_RING_SIZE, ProviderRing } from "./stage/ProviderRing";
-import {
-  POCKET_STAGE_SIZE,
-  PocketIllustration,
-  TASKS_STAGE_SIZE,
-  TasksIllustration,
-} from "./stage/StageIllustrations";
-import { ONBOARDING_STAGE_CARD_CLASS_NAME } from "./stage/stageTokens";
-import { AccountStep } from "./steps/AccountStep";
+import { TASKS_STAGE_SIZE, TasksIllustration } from "./stage/StageIllustrations";
+
 import { ImportStep } from "./steps/ImportStep";
-import { PairStep } from "./steps/PairStep";
 import { ProvidersStep } from "./steps/ProvidersStep";
 import { type OnboardingReceiptRow, ReadyStep } from "./steps/ReadyStep";
 import { useOnboardingImportScan } from "./useOnboardingImportScan";
@@ -81,33 +69,14 @@ function OnboardingFlow(props: {
   projectBusy: boolean;
   onProjectBusyChange: (busy: boolean) => void;
 }) {
-  const account = useAccount();
   const providerDetection = useProviderDetection();
   const providerSetup = useProviderSetup(providerDetection);
   const openProjectImport = useProjectImportDialogStore((store) => store.openDialog);
   const markEngaged = useOnboardingDialogStore((store) => store.markEngaged);
   const { t, formatLocale } = useTranslation();
   const onMac = isMacNavigatorPlatform();
-  const remoteAvailable =
-    readExecutionContext()?.controller.capabilities.remoteConnections === true;
 
   const [step, setStep] = useState<OnboardingStep>("welcome");
-  const [pairedDevice, setPairedDevice] = useState<string | null>(null);
-
-  // Latched once the account status is known: signing in on the account step must not
-  // pull that step out from under the user.
-  const accountState = account.status?.state;
-  const [offerAccount, setOfferAccount] = useState<boolean | null>(null);
-  // Latched during render (not in an effect) so the first known status picks the steps.
-  if (offerAccount === null && accountState !== undefined) {
-    setOfferAccount(accountState !== "signed-in");
-  }
-  const signedIn = accountState === "signed-in";
-  // A first sign-in still owes a profile; the account step collects it in place of the
-  // old stacked modal.
-  const needsProfile =
-    account.profileSyncEnabled && account.me !== null && (account.me.profile ?? null) === null;
-  const afterAccount: OnboardingStep = remoteAvailable ? "pair" : "ready";
 
   const providerSummary = providerSetup.summary;
   const connectedProviders = providerSetup.rows
@@ -134,9 +103,6 @@ function OnboardingFlow(props: {
   }, [importScan.scan, step]);
 
   const steps = resolveOnboardingSteps({
-    remoteAvailable,
-    offerAccount: offerAccount ?? true,
-    signedIn,
     offerImport:
       importLatched ||
       resolveOnboardingImportOffer({
@@ -167,7 +133,6 @@ function OnboardingFlow(props: {
     if (finishAfterProject && !projectBusy) onComplete();
   }, [finishAfterProject, projectBusy, onComplete]);
 
-  const onPaired = useCallback((deviceName: string) => setPairedDevice(deviceName), []);
   const windowControlsGutterClassName = useDesktopTopBarWindowControlsGutterClassName();
   const hasLeadingWindowControls = useHasDesktopLeadingWindowControls();
 
@@ -218,13 +183,7 @@ function OnboardingFlow(props: {
             lead={t("onboarding:welcomeLead", { app: APP_BASE_NAME })}
             statement={t("onboarding:welcomeStatement")}
             description={t(
-              onMac
-                ? remoteAvailable
-                  ? "onboarding:welcomeDescriptionMacRemote"
-                  : "onboarding:welcomeDescriptionMac"
-                : remoteAvailable
-                  ? "onboarding:welcomeDescriptionComputerRemote"
-                  : "onboarding:welcomeDescriptionComputer",
+              onMac ? "onboarding:welcomeDescriptionMac" : "onboarding:welcomeDescriptionComputer",
               { agents: agentList },
             )}
             actionsPlacement="inline"
@@ -291,103 +250,8 @@ function OnboardingFlow(props: {
             </div>
           </OnboardingScreen>
         );
-      case "pocket":
-        return (
-          <OnboardingScreen
-            number={stepNumber}
-            lead={t(onMac ? "onboarding:pocketLeadMac" : "onboarding:pocketLeadComputer")}
-            statement={t("onboarding:pocketStatement")}
-            description={t("onboarding:pocketDescription", { app: APP_BASE_NAME })}
-            secondary={{ label: t("common:app_back"), onClick: goBack }}
-            primary={{ label: t("git:continue"), onClick: goNext }}
-            stageClassName={ILLUSTRATION_STAGE_CLASS_NAME}
-          >
-            <div className="size-full px-8 pt-10">
-              <FitStage {...POCKET_STAGE_SIZE}>
-                <PocketIllustration
-                  host={t(onMac ? "onboarding:pocketHostMac" : "onboarding:pocketHostComputer")}
-                />
-              </FitStage>
-            </div>
-          </OnboardingScreen>
-        );
-      case "account":
-        if (signedIn && needsProfile && account.me) {
-          return (
-            <OnboardingScreen
-              number={stepNumber}
-              numberSuffix={t("onboarding:optional")}
-              lead={t("onboarding:profileLead")}
-              statement={t("onboarding:profileStatement")}
-              description={t("onboarding:profileDescription")}
-            >
-              <div className="flex min-h-full items-start justify-center px-8 pt-14 pb-10">
-                <div className={cn("w-[420px] max-w-full p-6", ONBOARDING_STAGE_CARD_CLASS_NAME)}>
-                  <ProfileSetupForm
-                    variant="embedded"
-                    me={account.me}
-                    onFinished={() => setStep(afterAccount)}
-                  />
-                </div>
-              </div>
-            </OnboardingScreen>
-          );
-        }
-        return (
-          <OnboardingScreen
-            number={stepNumber}
-            numberSuffix={t("onboarding:optional")}
-            lead={t("onboarding:accountLead")}
-            statement={t("onboarding:accountStatement")}
-            description={t("onboarding:accountDescription")}
-            secondary={{ label: t("common:app_back"), onClick: goBack }}
-            primary={signedIn ? { label: t("git:continue"), onClick: goNext } : undefined}
-            actionsExtra={
-              signedIn ? null : (
-                <Button
-                  shape="capsule"
-                  size="lg"
-                  variant="outline"
-                  className="bg-background/70 px-4"
-                  onClick={goNext}
-                >
-                  {t("common:notNow")}
-                </Button>
-              )
-            }
-          >
-            {signedIn ? (
-              <div className="flex min-h-full items-start justify-center px-8 pt-14">
-                <div
-                  className={cn(
-                    "flex w-[420px] max-w-full items-center gap-3 p-6",
-                    ONBOARDING_STAGE_CARD_CLASS_NAME,
-                  )}
-                >
-                  <CircleCheckIcon className="size-5 shrink-0 text-success" aria-hidden />
-                  <span className="min-w-0 truncate text-ui text-foreground">
-                    {t("onboarding:signedInAs", { email: account.me?.email ?? "" })}
-                  </span>
-                </div>
-              </div>
-            ) : (
-              <AccountStep
-                onMac={onMac}
-                onSignedIn={(status) => {
-                  if (status.state !== "signed-in") return;
-                  // A new account stays here for its profile; otherwise go pair the phone.
-                  const owesProfile =
-                    account.profileSyncEnabled && (status.me.profile ?? null) === null;
-                  if (!owesProfile) setStep(afterAccount);
-                }}
-              />
-            )}
-          </OnboardingScreen>
-        );
-      case "pair":
-        return <PairStep number={stepNumber} onMac={onMac} onNext={goNext} onPaired={onPaired} />;
       case "ready": {
-        const receipt: OnboardingReceiptRow[] = [
+        const receipt: readonly OnboardingReceiptRow[] = [
           {
             label: t("onboarding:receiptAgents"),
             value:
@@ -409,23 +273,6 @@ function OnboardingFlow(props: {
             done: readyAgents > 0,
           },
         ];
-        if (remoteAvailable) {
-          const me = account.me;
-          receipt.push({
-            label: t("onboarding:receiptAccount"),
-            value: me
-              ? me.profile?.handle
-                ? `@${me.profile.handle}`
-                : me.email
-              : t("onboarding:receiptNotSignedIn"),
-            done: me !== null,
-          });
-          receipt.push({
-            label: t("onboarding:receiptIphone"),
-            value: pairedDevice ?? t("onboarding:receiptNotConnected"),
-            done: pairedDevice !== null,
-          });
-        }
         return (
           <ReadyStep
             receipt={receipt}

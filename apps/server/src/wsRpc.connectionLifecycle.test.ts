@@ -1,6 +1,5 @@
 import { makeGitActionRunner } from "./git/gitActionRunner";
 import http from "node:http";
-import { once } from "node:events";
 
 import {
   EventId,
@@ -70,16 +69,10 @@ import { makeCurrentWsFeatureCompatibilitySearchParams } from "./wsCompatibility
 import { bufferLiveUiStream } from "./wsStreamBackpressure";
 import { makeCursorSafeSnapshotLiveStream } from "./wsSnapshotLiveStream";
 import { ComputerEventInterests } from "./computer/computerEventInterests";
-import { hostConnectionRouteLayer } from "./hostConnections/httpRoute";
 import {
   RemoteSessionRegistry,
   RemoteSessionRegistryService,
 } from "./remoteSessions/sessionRegistry";
-import {
-  HostConnectionRegistry,
-  HostConnectionRegistryService,
-  REMOTE_ATTACHMENT_QUERY,
-} from "./hostConnections/registry";
 
 const PingRpc = Rpc.make("test.ping", {
   payload: Schema.Struct({ label: Schema.String }),
@@ -263,9 +256,7 @@ function ping(socket: WebSocket, timeoutMs = 2_000): Promise<void> {
   });
 }
 
-async function startTestServer(
-  remoteRegistry?: HostConnectionRegistry,
-): Promise<RunningTestServer> {
+async function startTestServer(): Promise<RunningTestServer> {
   const baseConfigLayer = ServerConfig.layerTest(process.cwd(), {
     prefix: "synara-ws-lifecycle-test-",
   }).pipe(Layer.provide(NodeServices.layer));
@@ -503,9 +494,9 @@ async function startTestServer(
     makeWebsocketNegotiationRouteLayer(),
     makeWebsocketRpcRouteLayer(rpcHttpEffectSource),
   );
-  const routeLayer = (
-    remoteRegistry ? Layer.merge(localRoutes, hostConnectionRouteLayer) : localRoutes
-  ).pipe(Layer.provide(Layer.succeed(WsConnectionSessions, connectionSessions)));
+  const routeLayer = localRoutes.pipe(
+    Layer.provide(Layer.succeed(WsConnectionSessions, connectionSessions)),
+  );
   const scope = await Effect.runPromise(Scope.make("sequential"));
   const remoteSessions = new RemoteSessionRegistry();
   const context = await Effect.runPromise(
@@ -516,10 +507,6 @@ async function startTestServer(
         serverAuthLayer,
         NodeServices.layer,
         Layer.succeed(RemoteSessionRegistryService, remoteSessions),
-        Layer.succeed(
-          HostConnectionRegistryService,
-          remoteRegistry ?? new HostConnectionRegistry(),
-        ),
       ),
       scope,
     ),
@@ -767,140 +754,6 @@ describe("websocket RPC payload admission", () => {
       expect(noOrigin.status).toBe(200);
       expect(noOrigin.headers.get("access-control-allow-origin")).toBeNull();
     } finally {
-      await server.close();
-    }
-  });
-
-  it("lets desktop renderers read remote negotiation while retaining origin and owner admission", async () => {
-    const remote = new WebSocketServer({ host: "127.0.0.1", port: 0 });
-    await once(remote, "listening");
-    const largeResponse = `${"a".repeat(9 * 1024 * 1024)}🦊`;
-    const receivedCommands: string[] = [];
-    remote.on("connection", (socket) => {
-      socket.on("message", (data) => {
-        receivedCommands.push(data.toString());
-        socket.send(largeResponse);
-      });
-    });
-    const address = remote.address();
-    if (!address || typeof address === "string") throw new Error("Expected remote address");
-    const registry = new HostConnectionRegistry();
-    let dials = 0;
-    registry.setConnector("mini", "Mini", async () => {
-      dials++;
-      const socket = new WebSocket(`ws://127.0.0.1:${address.port}`);
-      await once(socket, "open");
-      return {
-        socket,
-        compatibility: {
-          protocolEpoch: WS_PROTOCOL_EPOCH,
-          negotiatedRevision: WS_PROTOCOL_MAX_REVISION,
-          serverBuild: "remote-build",
-          serverInstanceId: "remote-instance",
-          capabilities: [],
-        },
-        environmentId: "remote-environment",
-        credential: "server-only",
-        credentialExpiresAtSeconds: Date.now() / 1000 + 3600,
-        transport: "lan",
-        race: { outcome: "unreachable", attempts: [] },
-      };
-    });
-    const server = await startTestServer(registry);
-    const url = new URL(negotiateHttpUrl(server, { token: "force-session-auth" }));
-    url.pathname = `/ws/remote/mini${WS_NEGOTIATE_HTTP_PATH}`;
-    const desktopHeaders = { origin: "synara://app" };
-    try {
-      for (const origin of ["http://evil.example", "synara://app.evil.com"]) {
-        const refused = await fetch(url, { headers: { origin } });
-        expect(refused.status).toBe(403);
-        expect(refused.headers.get("access-control-allow-origin")).toBeNull();
-      }
-      expect(dials).toBe(0);
-
-      const desktop = await fetch(url, { headers: desktopHeaders });
-      expect(desktop.status).toBe(200);
-      expect(desktop.headers.get("access-control-allow-origin")).toBe("synara://app");
-      expect(desktop.headers.get("vary")).toBe("Origin");
-      expect(desktop.headers.get("cache-control")).toBe("no-store");
-      const prepared = (await desktop.json()) as WsBootstrapNegotiateResult;
-      expect(prepared).toMatchObject({
-        serverInstanceId: "remote-instance",
-        remoteAttachmentId: expect.any(String),
-      });
-      expect(dials).toBe(1);
-
-      const rendererUrl = new URL(`${server.origin}/ws/remote/mini/ws`);
-      rendererUrl.searchParams.set("token", "force-session-auth");
-      rendererUrl.searchParams.set(REMOTE_ATTACHMENT_QUERY, prepared.remoteAttachmentId!);
-      rendererUrl.searchParams.set(
-        WS_COMPATIBILITY_QUERY.serverInstanceId,
-        prepared.serverInstanceId,
-      );
-      await expect(
-        connect(rendererUrl.toString(), { headers: { origin: "http://evil.example" } }),
-      ).rejects.toMatchObject({ statusCode: 403 });
-      rendererUrl.searchParams.delete("token");
-      await expect(
-        connect(rendererUrl.toString(), { headers: desktopHeaders }),
-      ).rejects.toMatchObject({ statusCode: 401 });
-      const pairedClient = await Effect.runPromise(server.sessions.issue({ role: "client" }));
-      const pairedTicket = await Effect.runPromise(
-        server.sessions.issueWebSocketToken(pairedClient.sessionId),
-      );
-      rendererUrl.searchParams.set("wsToken", pairedTicket.token);
-      await expect(
-        connect(rendererUrl.toString(), { headers: desktopHeaders }),
-      ).rejects.toMatchObject({ statusCode: 403 });
-      rendererUrl.searchParams.delete("wsToken");
-      rendererUrl.searchParams.set("token", "force-session-auth");
-      const renderer = await connect(rendererUrl.toString(), { headers: desktopHeaders });
-      const received = once(renderer, "message");
-      renderer.send("snapshot");
-      expect((await received)[0].toString()).toBe(largeResponse);
-      expect(renderer.readyState).toBe(WebSocket.OPEN);
-      const oversizedClosed = waitForCloseInfo(renderer);
-      renderer.send(Buffer.alloc(MAX_WEBSOCKET_MESSAGE_BYTES + 1), { binary: false });
-      await expect(oversizedClosed).resolves.toMatchObject({ code: 1009 });
-      expect(receivedCommands).toEqual(["snapshot"]);
-
-      const noOrigin = await fetch(url);
-      expect(noOrigin.status).toBe(200);
-      expect(noOrigin.headers.get("access-control-allow-origin")).toBeNull();
-      expect(dials).toBe(2);
-
-      url.searchParams.set(WS_NEGOTIATE_QUERY.minRevision, "invalid");
-      const incompatible = await fetch(url, { headers: desktopHeaders });
-      expect(incompatible.status).toBe(426);
-      expect(incompatible.headers.get("access-control-allow-origin")).toBe("synara://app");
-      url.searchParams.set(WS_NEGOTIATE_QUERY.minRevision, String(WS_PROTOCOL_MIN_REVISION));
-
-      const client = await Effect.runPromise(server.sessions.issue({ role: "client" }));
-      const ticket = await Effect.runPromise(server.sessions.issueWebSocketToken(client.sessionId));
-      url.searchParams.set("wsToken", ticket.token);
-      const forbidden = await fetch(url, { headers: desktopHeaders });
-      expect(forbidden.status).toBe(403);
-      expect(dials).toBe(2);
-
-      url.searchParams.delete("wsToken");
-      url.searchParams.delete("token");
-      const unauthorized = await fetch(url, { headers: desktopHeaders });
-      expect(unauthorized.status).toBe(401);
-      expect(dials).toBe(2);
-
-      registry.setConnector("offline", "Offline", async () => {
-        throw new Error("Remote is offline");
-      });
-      url.pathname = `/ws/remote/offline${WS_NEGOTIATE_HTTP_PATH}`;
-      url.searchParams.set("token", "force-session-auth");
-      const unavailable = await fetch(url, { headers: desktopHeaders });
-      expect(unavailable.status).toBe(503);
-      expect(unavailable.headers.get("access-control-allow-origin")).toBe("synara://app");
-      expect(await unavailable.text()).toBe("Remote host unavailable");
-    } finally {
-      registry.closeAll();
-      for (const socket of remote.clients) socket.terminate();
-      remote.close();
       await server.close();
     }
   });

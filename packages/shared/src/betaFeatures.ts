@@ -27,12 +27,6 @@ export const GROUPS_BETA_FEATURE = "groups";
 export const INBOX_BETA_FEATURE = "inbox";
 
 /**
- * Account-saved Inbox history (Stable and Beta): automatic private recap upload
- * to the account and the saved-recap RPCs.
- */
-export const ACCOUNT_INBOX_BETA_FEATURE = "accountInbox";
-
-/**
  * Audio trail (Stable and Beta): the chat message trail moves with the Mac's
  * audio output and/or the microphone, read by the AppSnap helper's `--audio-level` mode.
  */
@@ -67,9 +61,7 @@ export const NATIVE_EDITOR_BETA_FEATURE = "native-editor";
  */
 export const DESIGN_CANVAS_BETA_FEATURE = "design-canvas";
 
-export const SSH_HOSTS_BETA_FEATURE = "ssh-hosts";
-
-export const BETA_ONLY_FEATURES: readonly BetaOnlyFeature[] = [SSH_HOSTS_BETA_FEATURE];
+export const BETA_ONLY_FEATURES: readonly BetaOnlyFeature[] = [];
 
 /**
  * Whether a Beta-only feature is on for this host. Only the Stable

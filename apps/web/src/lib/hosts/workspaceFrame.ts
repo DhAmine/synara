@@ -20,7 +20,6 @@ import type { ThreadStatusPill } from "../../components/Sidebar.logic";
 import type { Project, SidebarThreadSummary } from "../../types";
 import type { SidebarContextProps } from "../../components/ui/sidebar";
 import type { WsTransportState } from "../../wsTransportEvents";
-import type { HandoffDestinationDiscovery } from "./remoteThreadHandoff";
 
 /** Metadata and bounded owner actions cross this boundary; RPC clients and stores stay with their host. */
 export interface WorkspaceSummary {
@@ -48,12 +47,10 @@ export interface WorkspaceSummary {
   readonly path: string;
   readonly activeProjectId?: string;
   readonly state: WsTransportState;
-  readonly remoteThreadHandoff?: boolean;
 }
 
 export interface WorkspaceNavigation {
   readonly sidebar?: WorkspaceSidebarActions;
-  readonly handoffDestination?: HandoffDestinationDiscovery;
   prepareAutomation?(draft?: WorkspaceAutomationDraft): string;
   navigate(path: string): void;
   newChat(projectId?: string): Promise<string>;

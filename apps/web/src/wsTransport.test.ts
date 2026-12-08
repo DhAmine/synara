@@ -4397,9 +4397,9 @@ it.each(["accepted", "rejected", "typed-error"] as const)(
           }
           return;
         }
-        if (frame.tag === WS_METHODS.accountStatus) {
+        if (frame.tag === WS_METHODS.serverGetEnvironment) {
           const defect = Schema.encodeSync(Schema.toCodecJson(Schema.Defect))(
-            new Error("Account status failed"),
+            new Error("Environment read failed"),
           );
           queueMicrotask(() => socket.receive(JSON.stringify({ _tag: "Defect", defect })));
           return;
@@ -4433,7 +4433,9 @@ it.each(["accepted", "rejected", "typed-error"] as const)(
       );
       await waitUntil(() => expect(operations).toContain(ORCHESTRATION_WS_METHODS.dispatchCommand));
       if (outcome !== "typed-error")
-        await settleWithClock(transport.request(WS_METHODS.accountStatus).catch(() => undefined));
+        await settleWithClock(
+          transport.request(WS_METHODS.serverGetEnvironment).catch(() => undefined),
+        );
 
       if (outcome === "accepted") {
         expect(await settleWithClock(send)).toEqual({ value: { sequence: 17 } });

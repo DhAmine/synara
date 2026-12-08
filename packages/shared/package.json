@@ -88,10 +88,6 @@
       "types": "./src/git.ts",
       "import": "./src/git.ts"
     },
-    "./account": {
-      "types": "./src/account.ts",
-      "import": "./src/account.ts"
-    },
     "./kanban": {
       "types": "./src/kanban.ts",
       "import": "./src/kanban.ts"

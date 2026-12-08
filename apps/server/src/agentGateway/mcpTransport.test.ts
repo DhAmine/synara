@@ -12,7 +12,7 @@ import {
   type OrchestrationThreadShell,
 } from "@synara/contracts";
 import { Deferred, Effect, Fiber, Option } from "effect";
-import { vi } from "vitest";
+import { afterAll, vi } from "vitest";
 
 import type { ProjectionSnapshotQueryShape } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { makeAgentGatewayBrowserTools } from "./browserTools.ts";
@@ -39,6 +39,18 @@ import {
 } from "./sessionLease.ts";
 import { GatewayToolError, type ToolEntry } from "./toolRuntime.ts";
 import { makeCanvasLibraryTools } from "./canvasLibraryTools.ts";
+
+// Upstream suite for features the lean fork turns off (packages/shared/src/leanFeatures.ts).
+// SYNARA_LEAN=off brings them back for this file only.
+const previousLean = vi.hoisted(() => {
+  const previous = process.env.SYNARA_LEAN;
+  process.env.SYNARA_LEAN = "off";
+  return previous;
+});
+afterAll(() => {
+  if (previousLean === undefined) delete process.env.SYNARA_LEAN;
+  else process.env.SYNARA_LEAN = previousLean;
+});
 
 const NOW = "2026-07-22T03:00:00.000Z";
 

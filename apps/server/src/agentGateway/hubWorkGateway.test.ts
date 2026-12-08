@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import { afterAll, vi } from "vitest";
 import {
   MessageId,
   ProjectId,
@@ -22,6 +23,18 @@ import type { ProjectAgentServiceShape } from "../projectAgent/Services/ProjectA
 import { makeHubWorkGateway } from "./hubWorkGateway";
 import { mcpToolResultError, mcpToolResultJson } from "./protocol";
 import type { ToolContext } from "./toolRuntime";
+
+// Upstream suite for features the lean fork turns off (packages/shared/src/leanFeatures.ts).
+// SYNARA_LEAN=off brings them back for this file only.
+const previousLean = vi.hoisted(() => {
+  const previous = process.env.SYNARA_LEAN;
+  process.env.SYNARA_LEAN = "off";
+  return previous;
+});
+afterAll(() => {
+  if (previousLean === undefined) delete process.env.SYNARA_LEAN;
+  else process.env.SYNARA_LEAN = previousLean;
+});
 
 const tests = it.layer(
   Layer.mergeAll(HubWorkRepositoryLive, ProjectAgentRepositoryLive).pipe(

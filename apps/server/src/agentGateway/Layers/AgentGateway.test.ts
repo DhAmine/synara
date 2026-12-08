@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { afterAll, vi } from "vitest";
 import type { ModelInfo, Options as ClaudeQueryOptions } from "@anthropic-ai/claude-agent-sdk";
 import type {
   AutomationCreateInput,
@@ -111,6 +112,18 @@ import { makeComputerServiceLayer } from "../../computer/Layers/ComputerService.
 import { FakeComputerBackend } from "../../computer/FakeComputerBackend.ts";
 import { recordCreatedWorktreeInPlan } from "../operationPlan.ts";
 import { makeAgentGatewayInFlightRequestRegistry } from "../inFlightRequestRegistry.ts";
+
+// Upstream suite for features the lean fork turns off (packages/shared/src/leanFeatures.ts).
+// SYNARA_LEAN=off brings them back for this file only.
+const previousLean = vi.hoisted(() => {
+  const previous = process.env.SYNARA_LEAN;
+  process.env.SYNARA_LEAN = "off";
+  return previous;
+});
+afterAll(() => {
+  if (previousLean === undefined) delete process.env.SYNARA_LEAN;
+  else process.env.SYNARA_LEAN = previousLean;
+});
 
 const NOW = "2026-03-01T10:00:00.000Z";
 const PROJECT_ID = ProjectId.makeUnsafe("project-1");

@@ -13,7 +13,7 @@ import {
 } from "@synara/contracts";
 import { DESIGN_HTML_TAGS } from "@synara/shared/designCanvasLayers";
 import { Effect } from "effect";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, expect, it, vi } from "vitest";
 import { setCanvasChatSelection } from "../canvasChatSelection";
 import { makeCanvasLibraryStore } from "../canvasLibraryStore";
 import { registerCanvasRenderClient, submitCanvasRender } from "../canvasRenderRequests";
@@ -32,6 +32,18 @@ import {
 } from "./canvasLibraryTools";
 import type { McpToolCallResult } from "./protocol";
 import { GatewayToolError, type ToolContext } from "./toolRuntime";
+
+// Upstream suite for features the lean fork turns off (packages/shared/src/leanFeatures.ts).
+// SYNARA_LEAN=off brings them back for this file only.
+const previousLean = vi.hoisted(() => {
+  const previous = process.env.SYNARA_LEAN;
+  process.env.SYNARA_LEAN = "off";
+  return previous;
+});
+afterAll(() => {
+  if (previousLean === undefined) delete process.env.SYNARA_LEAN;
+  else process.env.SYNARA_LEAN = previousLean;
+});
 
 const directories: string[] = [];
 const closers: Array<() => void> = [];

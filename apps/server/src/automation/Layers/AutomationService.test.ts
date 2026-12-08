@@ -23,7 +23,7 @@ import { isTemporaryWorktreeBranch } from "@synara/shared/git";
 import { unresolvedAutomationInstanceId } from "@synara/shared/providerInstances";
 import { Duration, Effect, Layer, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, vi } from "vitest";
+import { afterAll, afterEach, vi } from "vitest";
 
 import * as groupsBetaGate from "../../projectAgent/groupsBetaGate.ts";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
@@ -50,6 +50,18 @@ import {
   AutomationServiceLive,
   resolveAutomationCompletionTextGenerationInputForSettings,
 } from "./AutomationService.ts";
+
+// Upstream suite for features the lean fork turns off (packages/shared/src/leanFeatures.ts).
+// SYNARA_LEAN=off brings them back for this file only.
+const previousLean = vi.hoisted(() => {
+  const previous = process.env.SYNARA_LEAN;
+  process.env.SYNARA_LEAN = "off";
+  return previous;
+});
+afterAll(() => {
+  if (previousLean === undefined) delete process.env.SYNARA_LEAN;
+  else process.env.SYNARA_LEAN = previousLean;
+});
 
 const now = "2026-06-16T10:00:00.000Z";
 const projectId = ProjectId.makeUnsafe("automation-project");

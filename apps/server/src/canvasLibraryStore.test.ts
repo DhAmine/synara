@@ -18,9 +18,21 @@ import {
   type DesignFramePutInput,
 } from "@synara/contracts";
 import { Schema } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { applyDesignLayerEdits, serializeDesignLayers } from "@synara/shared/designCanvasLayers";
 import { canvasPageList } from "@synara/shared/designCanvasPages";
+
+// Upstream suite for features the lean fork turns off (packages/shared/src/leanFeatures.ts).
+// SYNARA_LEAN=off brings them back for this file only.
+const previousLean = vi.hoisted(() => {
+  const previous = process.env.SYNARA_LEAN;
+  process.env.SYNARA_LEAN = "off";
+  return previous;
+});
+afterAll(() => {
+  if (previousLean === undefined) delete process.env.SYNARA_LEAN;
+  else process.env.SYNARA_LEAN = previousLean;
+});
 
 // Pass-through spies: tests below count what a commit writes to disk.
 vi.mock("./atomicWrite", async (importOriginal) => {

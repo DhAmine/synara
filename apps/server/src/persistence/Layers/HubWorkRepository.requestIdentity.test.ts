@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import { afterAll, vi } from "vitest";
 import { MessageId, ProjectId, ThreadId, type HubWorkSourceMessage } from "@synara/contracts";
 import { Effect, Layer } from "effect";
 
@@ -8,6 +9,18 @@ import { ProjectAgentRepository } from "../Services/ProjectAgentRepository";
 import { HubWorkRepositoryLive } from "./HubWorkRepository";
 import { ProjectAgentRepositoryLive } from "./ProjectAgentRepository";
 import { SqlitePersistenceMemory } from "./Sqlite";
+
+// Upstream suite for features the lean fork turns off (packages/shared/src/leanFeatures.ts).
+// SYNARA_LEAN=off brings them back for this file only.
+const previousLean = vi.hoisted(() => {
+  const previous = process.env.SYNARA_LEAN;
+  process.env.SYNARA_LEAN = "off";
+  return previous;
+});
+afterAll(() => {
+  if (previousLean === undefined) delete process.env.SYNARA_LEAN;
+  else process.env.SYNARA_LEAN = previousLean;
+});
 
 const now = "2026-10-02T10:00:00.000Z";
 const layer = it.layer(

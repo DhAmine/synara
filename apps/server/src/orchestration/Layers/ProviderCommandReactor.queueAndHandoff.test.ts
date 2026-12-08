@@ -18,7 +18,7 @@ import {
 } from "@synara/contracts";
 import { formatProviderDeliveryBlockDetail } from "@synara/shared/providerDeliveryBlock";
 import { Duration, Deferred, Effect, Exit, Option, Stream } from "effect";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { makeAgentGatewaySessionRegistry } from "../../agentGateway/Layers/AgentGatewaySessionRegistry.ts";
 import {
   ProviderAdapterProcessError,
@@ -40,6 +40,18 @@ import {
   createRetainingRestartProviderServiceLayer,
   useProviderCommandReactorHarness,
 } from "../testing/providerCommandReactorHarness.ts";
+
+// Upstream suite for features the lean fork turns off (packages/shared/src/leanFeatures.ts).
+// SYNARA_LEAN=off brings them back for this file only.
+const previousLean = vi.hoisted(() => {
+  const previous = process.env.SYNARA_LEAN;
+  process.env.SYNARA_LEAN = "off";
+  return previous;
+});
+afterAll(() => {
+  if (previousLean === undefined) delete process.env.SYNARA_LEAN;
+  else process.env.SYNARA_LEAN = previousLean;
+});
 
 describe("ProviderCommandReactor", () => {
   const {

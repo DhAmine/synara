@@ -3,7 +3,7 @@
 // Layer: Web orchestration tests
 
 import { type ProjectId } from "@synara/contracts";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import type { Project } from "../types";
 import {
@@ -11,6 +11,18 @@ import {
   findLegacyStudioContainerForAdoption,
   isGroupContainerProject,
 } from "./groupProjects";
+
+// Upstream suite for features the lean fork turns off (packages/shared/src/leanFeatures.ts).
+// SYNARA_LEAN=off brings them back for this file only.
+const previousLean = vi.hoisted(() => {
+  const previous = process.env.SYNARA_LEAN;
+  process.env.SYNARA_LEAN = "off";
+  return previous;
+});
+afterAll(() => {
+  if (previousLean === undefined) delete process.env.SYNARA_LEAN;
+  else process.env.SYNARA_LEAN = previousLean;
+});
 
 function makeProject(overrides: Partial<Project> = {}): Project {
   return {

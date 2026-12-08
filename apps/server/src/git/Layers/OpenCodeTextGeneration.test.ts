@@ -4,7 +4,7 @@
 // Depends on: OpenCodeTextGenerationServiceLive, OpenCodeRuntime, ServerConfig, TestClock.
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { it } from "@effect/vitest";
+import { describe, it } from "@effect/vitest";
 import { Duration, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { beforeEach, expect, test } from "vitest";
@@ -195,7 +195,9 @@ const advanceIdleClock = Effect.gen(function* () {
   yield* Effect.yieldNow;
 });
 
-it.layer(OpenCodeTextGenerationTestLayer)("OpenCodeTextGenerationServiceLive", (it) => {
+// Each test builds its own service: a shared layer would carry one test's warm server
+// into the next and make the reuse assertions depend on test order.
+describe("OpenCodeTextGenerationServiceLive", () => {
   it.effect("reuses a warm server across back-to-back requests and closes it after idling", () =>
     Effect.gen(function* () {
       const textGeneration = yield* OpenCodeTextGeneration;
@@ -229,7 +231,7 @@ it.layer(OpenCodeTextGenerationTestLayer)("OpenCodeTextGenerationServiceLive", (
       yield* advanceIdleClock;
 
       expect(runtimeMock.state.closeCalls).toEqual(["http://127.0.0.1:4301"]);
-    }).pipe(Effect.provide(TestClock.layer())),
+    }).pipe(Effect.provide(TestClock.layer()), Effect.provide(OpenCodeTextGenerationTestLayer)),
   );
 
   it.effect("starts a new server after the warm server idles out", () =>
@@ -264,7 +266,7 @@ it.layer(OpenCodeTextGenerationTestLayer)("OpenCodeTextGenerationServiceLive", (
         `Basic ${btoa("opencode:managed-password-2")}`,
       ]);
       expect(runtimeMock.state.closeCalls).toEqual(["http://127.0.0.1:4301"]);
-    }).pipe(Effect.provide(TestClock.layer())),
+    }).pipe(Effect.provide(TestClock.layer()), Effect.provide(OpenCodeTextGenerationTestLayer)),
   );
 
   it.effect("starts a separate warm server when the request cwd changes", () =>
@@ -288,7 +290,7 @@ it.layer(OpenCodeTextGenerationTestLayer)("OpenCodeTextGenerationServiceLive", (
 
       expect(runtimeMock.state.startCalls).toEqual(["opencode", "opencode"]);
       expect(runtimeMock.state.startCwds).toEqual(["/repo/alpha", "/repo/beta"]);
-    }).pipe(Effect.provide(TestClock.layer())),
+    }).pipe(Effect.provide(TestClock.layer()), Effect.provide(OpenCodeTextGenerationTestLayer)),
   );
 
   it.effect("does not reuse an active managed server for a different request cwd", () =>
@@ -338,7 +340,7 @@ it.layer(OpenCodeTextGenerationTestLayer)("OpenCodeTextGenerationServiceLive", (
         `Basic ${btoa("opencode:managed-password-1")}`,
         `Basic ${btoa("opencode:managed-password-2")}`,
       ]);
-    }).pipe(Effect.provide(TestClock.layer())),
+    }).pipe(Effect.provide(TestClock.layer()), Effect.provide(OpenCodeTextGenerationTestLayer)),
   );
 
   it.effect("returns a typed empty-output error when OpenCode returns no text parts", () =>
@@ -357,7 +359,7 @@ it.layer(OpenCodeTextGenerationTestLayer)("OpenCodeTextGenerationServiceLive", (
         .pipe(Effect.flip);
 
       expect(error.message).toContain("OpenCode returned empty output.");
-    }),
+    }).pipe(Effect.provide(OpenCodeTextGenerationTestLayer)),
   );
 
   it.effect("parses JSON returned inside plain text output", () =>
@@ -386,7 +388,7 @@ it.layer(OpenCodeTextGenerationTestLayer)("OpenCodeTextGenerationServiceLive", (
         subject: "Tighten OpenCode parsing",
         body: "Handle JSON text output locally.",
       });
-    }),
+    }).pipe(Effect.provide(OpenCodeTextGenerationTestLayer)),
   );
 
   it.effect("pins the selected OpenCode model on generated sessions", () =>
@@ -419,7 +421,7 @@ it.layer(OpenCodeTextGenerationTestLayer)("OpenCodeTextGenerationServiceLive", (
         },
         agent: "build",
       });
-    }),
+    }).pipe(Effect.provide(OpenCodeTextGenerationTestLayer)),
   );
 
   it.effect("projects generic attachments into text-generation prompts", () =>
@@ -458,7 +460,7 @@ it.layer(OpenCodeTextGenerationTestLayer)("OpenCodeTextGenerationServiceLive", (
           "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         ),
       );
-    }),
+    }).pipe(Effect.provide(OpenCodeTextGenerationTestLayer)),
   );
 
   it.effect("surfaces the upstream structured-output error message", () =>
@@ -489,7 +491,7 @@ it.layer(OpenCodeTextGenerationTestLayer)("OpenCodeTextGenerationServiceLive", (
         .pipe(Effect.flip);
 
       expect(error.message).toContain("Model did not produce structured output");
-    }),
+    }).pipe(Effect.provide(OpenCodeTextGenerationTestLayer)),
   );
 
   it.effect("does not lend the default server password to a custom instance", () =>
@@ -532,73 +534,76 @@ it.layer(OpenCodeTextGenerationTestLayer)("OpenCodeTextGenerationServiceLive", (
         null,
         `Basic ${btoa("opencode:work-password")}`,
       ]);
-    }),
+    }).pipe(Effect.provide(OpenCodeTextGenerationTestLayer)),
   );
 });
 
-it.layer(OpenCodeTextGenerationExistingServerTestLayer)(
-  "OpenCodeTextGenerationServiceLive with configured server URL",
-  (it) => {
-    it.effect("uses the managed server password instead of a saved external password", () =>
-      Effect.gen(function* () {
-        const textGeneration = yield* OpenCodeTextGeneration;
-        yield* textGeneration.generateCommitMessage({
-          cwd: process.cwd(),
-          branch: "feature/opencode-auth",
-          stagedSummary: "M README.md",
-          stagedPatch: "diff --git a/README.md b/README.md",
-          modelSelection: DEFAULT_TEST_MODEL_SELECTION,
-        });
+describe("OpenCodeTextGenerationServiceLive with configured server URL", () => {
+  it.effect("uses the managed server password instead of a saved external password", () =>
+    Effect.gen(function* () {
+      const textGeneration = yield* OpenCodeTextGeneration;
+      yield* textGeneration.generateCommitMessage({
+        cwd: process.cwd(),
+        branch: "feature/opencode-auth",
+        stagedSummary: "M README.md",
+        stagedPatch: "diff --git a/README.md b/README.md",
+        modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+      });
 
-        expect(runtimeMock.state.authHeaders).toEqual([
-          `Basic ${btoa("opencode:managed-password-1")}`,
-        ]);
-      }).pipe(Effect.provide(TestClock.layer())),
-    );
+      expect(runtimeMock.state.authHeaders).toEqual([
+        `Basic ${btoa("opencode:managed-password-1")}`,
+      ]);
+    }).pipe(
+      Effect.provide(TestClock.layer()),
+      Effect.provide(OpenCodeTextGenerationExistingServerTestLayer),
+    ),
+  );
 
-    it.effect("reuses a configured OpenCode server URL without spawning or applying idle TTL", () =>
-      Effect.gen(function* () {
-        const textGeneration = yield* OpenCodeTextGeneration;
+  it.effect("reuses a configured OpenCode server URL without spawning or applying idle TTL", () =>
+    Effect.gen(function* () {
+      const textGeneration = yield* OpenCodeTextGeneration;
 
-        yield* textGeneration.generateCommitMessage({
-          cwd: process.cwd(),
-          branch: "feature/opencode-reuse",
-          stagedSummary: "M README.md",
-          stagedPatch: "diff --git a/README.md b/README.md",
-          modelSelection: DEFAULT_TEST_MODEL_SELECTION,
-          providerOptions: {
-            opencode: {
-              serverUrl: "http://127.0.0.1:9999",
-            },
+      yield* textGeneration.generateCommitMessage({
+        cwd: process.cwd(),
+        branch: "feature/opencode-reuse",
+        stagedSummary: "M README.md",
+        stagedPatch: "diff --git a/README.md b/README.md",
+        modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+        providerOptions: {
+          opencode: {
+            serverUrl: "http://127.0.0.1:9999",
           },
-        });
-        yield* textGeneration.generateCommitMessage({
-          cwd: process.cwd(),
-          branch: "feature/opencode-reuse",
-          stagedSummary: "M README.md",
-          stagedPatch: "diff --git a/README.md b/README.md",
-          modelSelection: DEFAULT_TEST_MODEL_SELECTION,
-          providerOptions: {
-            opencode: {
-              serverUrl: "http://127.0.0.1:9999",
-            },
+        },
+      });
+      yield* textGeneration.generateCommitMessage({
+        cwd: process.cwd(),
+        branch: "feature/opencode-reuse",
+        stagedSummary: "M README.md",
+        stagedPatch: "diff --git a/README.md b/README.md",
+        modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+        providerOptions: {
+          opencode: {
+            serverUrl: "http://127.0.0.1:9999",
           },
-        });
+        },
+      });
 
-        expect(runtimeMock.state.startCalls).toEqual([]);
-        expect(runtimeMock.state.promptUrls).toEqual([
-          "http://127.0.0.1:9999",
-          "http://127.0.0.1:9999",
-        ]);
-        expect(runtimeMock.state.authHeaders).toEqual([
-          `Basic ${btoa("opencode:secret-password")}`,
-          `Basic ${btoa("opencode:secret-password")}`,
-        ]);
+      expect(runtimeMock.state.startCalls).toEqual([]);
+      expect(runtimeMock.state.promptUrls).toEqual([
+        "http://127.0.0.1:9999",
+        "http://127.0.0.1:9999",
+      ]);
+      expect(runtimeMock.state.authHeaders).toEqual([
+        `Basic ${btoa("opencode:secret-password")}`,
+        `Basic ${btoa("opencode:secret-password")}`,
+      ]);
 
-        yield* advanceIdleClock;
+      yield* advanceIdleClock;
 
-        expect(runtimeMock.state.closeCalls).toEqual([]);
-      }).pipe(Effect.provide(TestClock.layer())),
-    );
-  },
-);
+      expect(runtimeMock.state.closeCalls).toEqual([]);
+    }).pipe(
+      Effect.provide(TestClock.layer()),
+      Effect.provide(OpenCodeTextGenerationExistingServerTestLayer),
+    ),
+  );
+});

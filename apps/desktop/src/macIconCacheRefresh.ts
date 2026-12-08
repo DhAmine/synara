@@ -47,6 +47,28 @@ export function shouldRefreshIconCache(
   return previousVersion !== currentVersion;
 }
 
+// The bundle files macOS paints the app icon from: the Icon Composer catalog
+// (macOS 26) and the ICNS fallback.
+export const MAC_BUNDLE_ICON_RESOURCES = ["Assets.car", "icon.icns"] as const;
+
+export interface IconResourceStat {
+  readonly size: number;
+  readonly mtimeMs: number;
+}
+
+// The launch record key: the app version plus a fingerprint of the bundled icon
+// files. A rebuilt bundle with new artwork but the same version (local Canary
+// builds, re-signed releases) still changes the key, so the cache is refreshed.
+export function launchIconRecordKey(
+  version: string,
+  iconResources: ReadonlyArray<IconResourceStat | null>,
+): string {
+  const fingerprint = iconResources
+    .map((stat) => (stat ? `${stat.size}:${Math.trunc(stat.mtimeMs)}` : "-"))
+    .join(",");
+  return `${version}#${fingerprint}`;
+}
+
 // Resolve the running `.app` bundle (…/Synara.app) from the Electron executable
 // inside Contents/MacOS. Returns null off macOS or when the layout is unexpected.
 export function resolveMacAppBundlePath(

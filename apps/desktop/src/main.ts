@@ -190,7 +190,9 @@ import {
   type DesktopMigrationRecoveryPaths,
 } from "./desktopMigrationRecovery";
 import {
+  launchIconRecordKey,
   LSREGISTER_PATH,
+  MAC_BUNDLE_ICON_RESOURCES,
   parseLastLaunchVersion,
   resolveLaunchVersionRecordPath,
   resolveMacAppBundlePath,
@@ -3096,14 +3098,24 @@ function persistLastLaunchVersion(version: string): void {
 // update the refreshed icon.icns is already on disk while the dock and Finder
 // keep painting the previous icon — most visibly on Tahoe, where we no longer
 // apply a runtime dock icon (see applyLegacyMacDockIcon). When the version
-// changes across launches, force Launch Services to re-read the bundle so the
+// or the bundled icon files change across launches, force Launch Services to re-read the bundle so the
 // new icon shows on every surface. Best-effort: never blocks startup.
 function refreshMacIconCacheOnVersionChange(): void {
   if (process.platform !== "darwin" || !app.isPackaged) {
     return;
   }
 
-  const currentVersion = app.getVersion();
+  const bundlePath = resolveMacAppBundlePath(process.execPath, process.platform);
+  const iconResources = MAC_BUNDLE_ICON_RESOURCES.map((fileName) => {
+    if (!bundlePath) return null;
+    try {
+      const stat = FS.statSync(Path.join(bundlePath, "Contents", "Resources", fileName));
+      return { size: stat.size, mtimeMs: stat.mtimeMs };
+    } catch {
+      return null;
+    }
+  });
+  const currentVersion = launchIconRecordKey(app.getVersion(), iconResources);
   const previousVersion = parseLastLaunchVersion(readLaunchVersionRecordContents());
   if (!shouldRefreshIconCache(previousVersion, currentVersion)) {
     return;
@@ -3114,7 +3126,6 @@ function refreshMacIconCacheOnVersionChange(): void {
   // instead of spawning lsregister each time.
   persistLastLaunchVersion(currentVersion);
 
-  const bundlePath = resolveMacAppBundlePath(process.execPath, process.platform);
   if (!bundlePath || !FS.existsSync(LSREGISTER_PATH)) {
     return;
   }

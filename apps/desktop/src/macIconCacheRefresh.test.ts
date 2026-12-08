@@ -4,6 +4,7 @@ import {
   parseLastLaunchVersion,
   resolveMacAppBundlePath,
   serializeLaunchVersionRecord,
+  launchIconRecordKey,
   shouldRefreshIconCache,
 } from "./macIconCacheRefresh";
 
@@ -61,5 +62,26 @@ describe("resolveMacAppBundlePath", () => {
 
   it("returns null when the executable is not inside a .app bundle", () => {
     expect(resolveMacAppBundlePath("/usr/local/bin/synara", "darwin")).toBeNull();
+  });
+});
+
+describe("launchIconRecordKey", () => {
+  const icon = { size: 1803096, mtimeMs: 1765150500123.4 };
+
+  it("changes when the bundled icon changes under the same version", () => {
+    const before = launchIconRecordKey("1.7.5", [icon, icon]);
+    const after = launchIconRecordKey("1.7.5", [{ ...icon, size: 1803100 }, icon]);
+    expect(shouldRefreshIconCache(before, after)).toBe(true);
+  });
+
+  it("stays the same across launches of one bundle", () => {
+    expect(launchIconRecordKey("1.7.5", [icon, null])).toBe(
+      launchIconRecordKey("1.7.5", [icon, null]),
+    );
+  });
+
+  it("round-trips through the launch record", () => {
+    const key = launchIconRecordKey("1.7.5", [icon, null]);
+    expect(parseLastLaunchVersion(serializeLaunchVersionRecord(key))).toBe(key);
   });
 });

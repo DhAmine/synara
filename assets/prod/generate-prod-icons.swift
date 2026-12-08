@@ -122,7 +122,7 @@ func render(_ spec: Spec, size: Int) -> CGImage {
     tileRect = CGRect(x: D * 100 / 1024, y: D * 100 / 1024, width: D * 824 / 1024, height: D * 824 / 1024)
     tilePath = CGPath(roundedRect: tileRect, cornerWidth: D * 185 / 1024, cornerHeight: D * 185 / 1024, transform: nil)
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: D * 10 / 1024), blur: D * 28 / 1024, color: cg(0x000000, 0.3))
+    ctx.setShadow(offset: CGSize(width: 0, height: D * 10 / 1024), blur: D * 28 / 1024, color: cg(0x000000, 0.22))
     ctx.addPath(tilePath); ctx.setFillColor(cg(0x0B0B10)); ctx.fillPath()
     ctx.restoreGState()
   case .rounded:
@@ -146,7 +146,7 @@ func render(_ spec: Spec, size: Int) -> CGImage {
     ctx.draw(image, in: tileRect)
     ctx.restoreGState()
   }
-  if case .macTile = spec.shape {
+  if case .macTile = spec.shape, case .dark = spec.background {
     ctx.addPath(tilePath); ctx.setStrokeColor(cg(0xFFFFFF, 0.1)); ctx.setLineWidth(D * 3 / 1024); ctx.strokePath()
   }
   ctx.restoreGState()
@@ -194,14 +194,15 @@ func ico(_ spec: Spec, sizes: [Int], _ path: String) {
   write(out, path)
 }
 
-let darkFull = Spec(shape: .full, background: .dark, mark: .gradient, markFraction: 0.56)
-let darkTile = Spec(shape: .macTile, background: .dark, mark: .gradient, markFraction: 0.56)
+// The main app icon: the black mark on white. The Dark choice keeps the white mark on near-black.
+let mainFull = Spec(shape: .full, background: .white, mark: .black, markFraction: 0.56)
+let mainTile = Spec(shape: .macTile, background: .white, mark: .black, markFraction: 0.56)
 let monoTile = Spec(shape: .macTile, background: .dark, mark: .white, markFraction: 0.56)
 let photoTile = Spec(shape: .macTile, background: .image("assets/prod/Synara-Custom.icon/Assets/background.png"), mark: .white, markFraction: 0.56)
-let darkRounded = Spec(shape: .rounded, background: .dark, mark: .gradient, markFraction: 0.62)
+let mainRounded = Spec(shape: .rounded, background: .white, mark: .black, markFraction: 0.62)
 let photoRounded = Spec(shape: .rounded, background: .image("assets/prod/Synara-Custom.icon/Assets/background.png"), mark: .white, markFraction: 0.62)
 // Favicons are read at 16-32px, so the mark fills more of the tile.
-let favicon = Spec(shape: .rounded, background: .dark, mark: .gradient, markFraction: 0.74)
+let favicon = Spec(shape: .rounded, background: .white, mark: .black, markFraction: 0.74)
 
 // Icon Composer sources: a flat dark background layer and a transparent glyph layer.
 func glyphLayer(_ style: MarkStyle) -> Data {
@@ -213,57 +214,57 @@ func glyphLayer(_ style: MarkStyle) -> Data {
   drawMark(ctx, in: CGRect(x: 512 - m / 2, y: 512 - m / 2, width: m, height: m), style: style)
   return pngData(ctx.makeImage()!, size: size)
 }
-write(pngData(render(Spec(shape: .full, background: .dark, mark: .gradient, markFraction: 0), size: 1024), size: 1024, opaque: true),
+write(pngData(render(Spec(shape: .full, background: .white, mark: .black, markFraction: 0), size: 1024), size: 1024, opaque: true),
       "assets/prod/Synara.icon/Assets/background.png")
-write(glyphLayer(.gradient), "assets/prod/Synara.icon/Assets/glyph.png")
+write(glyphLayer(.black), "assets/prod/Synara.icon/Assets/glyph.png")
 write(glyphLayer(.white), "assets/prod/Synara-Dark.icon/Assets/glyph.png")
 write(glyphLayer(.white), "assets/prod/Synara-Custom.icon/Assets/glyph.png")
 
 // Desktop sources the build stages per flavor (scripts/lib/brand-assets.ts).
-png(darkFull, 1024, "assets/prod/black-macos-1024.png")
-png(darkTile, 1024, "assets/prod/black-macos-legacy-1024.png")
-png(darkFull, 1024, "assets/prod/black-universal-1024.png")
-png(darkFull, 1024, "assets/prod/black-ios-1024.png", opaque: true)
-ico(darkRounded, sizes: [16, 24, 32, 48, 64, 128, 256], "assets/prod/synara-black-windows.ico")
+png(mainFull, 1024, "assets/prod/black-macos-1024.png")
+png(mainTile, 1024, "assets/prod/black-macos-legacy-1024.png")
+png(mainFull, 1024, "assets/prod/black-universal-1024.png")
+png(mainFull, 1024, "assets/prod/black-ios-1024.png", opaque: true)
+ico(mainRounded, sizes: [16, 24, 32, 48, 64, 128, 256], "assets/prod/synara-black-windows.ico")
 ico(favicon, sizes: [16, 32, 48], "assets/prod/synara-black-web-favicon.ico")
 png(favicon, 16, "assets/prod/synara-black-web-favicon-16x16.png")
 png(favicon, 32, "assets/prod/synara-black-web-favicon-32x32.png")
-png(darkFull, 180, "assets/prod/synara-black-web-apple-touch-180.png", opaque: true)
+png(mainFull, 180, "assets/prod/synara-black-web-apple-touch-180.png", opaque: true)
 
 // Dev builds share the production artwork.
-png(darkFull, 1024, "assets/dev/blueprint-macos-1024.png")
-png(darkFull, 1024, "assets/dev/blueprint-universal-1024.png")
-png(darkFull, 1024, "assets/dev/blueprint-ios-1024.png", opaque: true)
-ico(darkRounded, sizes: [16, 24, 32, 48, 64, 128, 256], "assets/dev/blueprint-windows.ico")
+png(mainFull, 1024, "assets/dev/blueprint-macos-1024.png")
+png(mainFull, 1024, "assets/dev/blueprint-universal-1024.png")
+png(mainFull, 1024, "assets/dev/blueprint-ios-1024.png", opaque: true)
+ico(mainRounded, sizes: [16, 24, 32, 48, 64, 128, 256], "assets/dev/blueprint-windows.ico")
 ico(favicon, sizes: [16, 32, 48], "assets/dev/blueprint-web-favicon.ico")
 png(favicon, 16, "assets/dev/blueprint-web-favicon-16x16.png")
 png(favicon, 32, "assets/dev/blueprint-web-favicon-32x32.png")
-png(darkFull, 180, "assets/dev/blueprint-web-apple-touch-180.png", opaque: true)
+png(mainFull, 180, "assets/dev/blueprint-web-apple-touch-180.png", opaque: true)
 
 // Committed desktop resources (used unpackaged and by the app-icon preference).
-png(darkFull, 1024, "apps/desktop/resources/icon.png")
-png(darkTile, 1024, "apps/desktop/resources/dock-icon.png")
+png(mainFull, 1024, "apps/desktop/resources/icon.png")
+png(mainTile, 1024, "apps/desktop/resources/dock-icon.png")
 png(monoTile, 1024, "apps/desktop/resources/dock-icon-dark.png")
 png(photoTile, 1024, "apps/desktop/resources/app-icon-macos.png")
 png(photoTile, 1024, "apps/desktop/resources/app-icon-linux.png")
 ico(photoRounded, sizes: [16, 24, 32, 48, 64, 128, 256], "apps/desktop/resources/app-icon-windows.ico")
-ico(darkRounded, sizes: [16, 24, 32, 48, 64, 128, 256], "apps/desktop/resources/icon.ico")
-png(darkFull, 1024, "apps/desktop/resources/synara.png")
-png(darkTile, 1024, "apps/desktop/resources/dmgly/assets/app-icon.png")
+ico(mainRounded, sizes: [16, 24, 32, 48, 64, 128, 256], "apps/desktop/resources/icon.ico")
+png(mainFull, 1024, "apps/desktop/resources/synara.png")
+png(mainTile, 1024, "apps/desktop/resources/dmgly/assets/app-icon.png")
 
 // Web app.
-png(darkTile, 256, "apps/web/public/app-icons/default.png")
+png(mainTile, 256, "apps/web/public/app-icons/default.png")
 png(monoTile, 256, "apps/web/public/app-icons/dark.png")
 png(photoTile, 256, "apps/web/public/app-icons/icon-group-600-macos.png")
 ico(favicon, sizes: [16, 32, 48], "apps/web/public/favicon.ico")
 png(favicon, 16, "apps/web/public/favicon-16x16.png")
 png(favicon, 32, "apps/web/public/favicon-32x32.png")
-png(darkFull, 180, "apps/web/public/apple-touch-icon.png", opaque: true)
-png(darkFull, 1024, "apps/web/public/synara.png")
+png(mainFull, 180, "apps/web/public/apple-touch-icon.png", opaque: true)
+png(mainFull, 1024, "apps/web/public/synara.png")
 
 // Marketing and profile sites.
-png(darkFull, 2048, "apps/marketing/public/synara-icon.png")
-png(darkFull, 256, "apps/marketing/src/app/icon.png")
-png(darkFull, 180, "apps/marketing/src/app/apple-icon.png", opaque: true)
-png(darkFull, 180, "apps/profiles/src/app/apple-icon.png", opaque: true)
+png(mainFull, 2048, "apps/marketing/public/synara-icon.png")
+png(mainFull, 256, "apps/marketing/src/app/icon.png")
+png(mainFull, 180, "apps/marketing/src/app/apple-icon.png", opaque: true)
+png(mainFull, 180, "apps/profiles/src/app/apple-icon.png", opaque: true)
 ico(favicon, sizes: [16, 32, 48], "apps/profiles/public/favicon.ico")

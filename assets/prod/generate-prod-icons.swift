@@ -250,7 +250,8 @@ png(photoTile, 1024, "apps/desktop/resources/app-icon-linux.png")
 ico(photoRounded, sizes: [16, 24, 32, 48, 64, 128, 256], "apps/desktop/resources/app-icon-windows.ico")
 ico(mainRounded, sizes: [16, 24, 32, 48, 64, 128, 256], "apps/desktop/resources/icon.ico")
 png(mainFull, 1024, "apps/desktop/resources/synara.png")
-png(mainTile, 1024, "apps/desktop/resources/dmgly/assets/app-icon.png")
+// The DMG window uses the previous 512px edge-to-edge rounded tile.
+png(Spec(shape: .rounded, background: .white, mark: .black, markFraction: 0.54), 512, "apps/desktop/resources/dmgly/assets/app-icon.png")
 
 // Web app.
 png(mainTile, 256, "apps/web/public/app-icons/default.png")

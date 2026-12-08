@@ -2,7 +2,6 @@ import type { AuthClientSession, AuthPairingLink } from "@synara/contracts";
 import { DateTime, Effect, Layer } from "effect";
 import { AuthPairingLinkRepository } from "../../persistence/Services/AuthPairingLinks";
 import { AuthPairingLinkRepositoryLive } from "../../persistence/Layers/AuthPairingLinks";
-import { makeRemotePairingControlPlane } from "./RemotePairingControlPlane";
 
 import { BootstrapCredentialService } from "../Services/BootstrapCredentialService";
 import { SessionCredentialService } from "../Services/SessionCredentialService";
@@ -140,7 +139,6 @@ export const makeAuthControlPlane = Effect.gen(function* () {
       .pipe(Effect.mapError(toAuthControlPlaneError("Failed to revoke other sessions.")));
 
   return {
-    remotePairing: makeRemotePairingControlPlane(pairingRepository.remote),
     createPairingLink,
     listPairingLinks,
     revokePairingLink,

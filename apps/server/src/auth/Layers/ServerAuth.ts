@@ -9,8 +9,7 @@ import type {
 import { DateTime, Effect, Layer } from "effect";
 
 import { ServerConfig } from "../../config";
-import { RemoteSessionRegistryService } from "../../remoteSessions/sessionRegistry";
-import { isTrustedLocalServerToken, requireRemoteSessionAdmission } from "../remoteAccess";
+import { isTrustedLocalServerToken } from "../remoteAccess";
 
 import { AuthControlPlane } from "../Services/AuthControlPlane";
 import {
@@ -89,7 +88,6 @@ export const makeServerAuth = Effect.gen(function* () {
   const authControlPlane = yield* AuthControlPlane;
   const sessions = yield* SessionCredentialService;
   const config = yield* ServerConfig;
-  const remoteSessions = yield* RemoteSessionRegistryService;
   const descriptor = yield* policy.getDescriptor();
 
   const consumeBootstrapCredential = (
@@ -149,9 +147,7 @@ export const makeServerAuth = Effect.gen(function* () {
   };
 
   const authenticateRequest: ServerAuthShape["authenticateHttpRequest"] = (request) =>
-    verifyRequestIdentity(request).pipe(
-      Effect.flatMap((session) => requireRemoteSessionAdmission(remoteSessions, session)),
-    );
+    verifyRequestIdentity(request);
 
   // Identity introspection must not turn an admission refusal into sign-out.
   const getSessionState: ServerAuthShape["getSessionState"] = (request) =>
@@ -420,7 +416,6 @@ export const makeServerAuth = Effect.gen(function* () {
               cause,
             }),
         ),
-        Effect.flatMap((session) => requireRemoteSessionAdmission(remoteSessions, session)),
       );
     }
 

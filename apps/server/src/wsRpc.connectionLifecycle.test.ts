@@ -69,10 +69,6 @@ import { makeCurrentWsFeatureCompatibilitySearchParams } from "./wsCompatibility
 import { bufferLiveUiStream } from "./wsStreamBackpressure";
 import { makeCursorSafeSnapshotLiveStream } from "./wsSnapshotLiveStream";
 import { ComputerEventInterests } from "./computer/computerEventInterests";
-import {
-  RemoteSessionRegistry,
-  RemoteSessionRegistryService,
-} from "./remoteSessions/sessionRegistry";
 
 const PingRpc = Rpc.make("test.ping", {
   payload: Schema.Struct({ label: Schema.String }),
@@ -115,7 +111,6 @@ const PingRpcGroup = RpcGroup.make(
 interface RunningTestServer {
   readonly origin: string;
   readonly sessions: SessionCredentialServiceShape;
-  readonly remoteSessions: RemoteSessionRegistry;
   readonly logout: (sessionId: AuthSessionId) => Promise<boolean>;
   readonly transportFinalizers: { count: number };
   readonly observedRpc: { decoderCalls: number; handlerCalls: number };
@@ -498,16 +493,9 @@ async function startTestServer(): Promise<RunningTestServer> {
     Layer.provide(Layer.succeed(WsConnectionSessions, connectionSessions)),
   );
   const scope = await Effect.runPromise(Scope.make("sequential"));
-  const remoteSessions = new RemoteSessionRegistry();
   const context = await Effect.runPromise(
     Layer.buildWithScope(
-      Layer.mergeAll(
-        configLayer,
-        sessionsLayer,
-        serverAuthLayer,
-        NodeServices.layer,
-        Layer.succeed(RemoteSessionRegistryService, remoteSessions),
-      ),
+      Layer.mergeAll(configLayer, sessionsLayer, serverAuthLayer, NodeServices.layer),
       scope,
     ),
   );
@@ -536,7 +524,6 @@ async function startTestServer(): Promise<RunningTestServer> {
   return {
     origin: `ws://127.0.0.1:${address.port}`,
     sessions: started.sessions,
-    remoteSessions,
     logout: (sessionId) => Effect.runPromise(started.serverAuth.logoutSession(sessionId)),
     transportFinalizers,
     observedRpc,
@@ -1101,7 +1088,7 @@ describe("websocket permessage-deflate negotiation", () => {
 });
 
 describe("websocketRpcRouteLayer connection lifecycle", () => {
-  it("serves marked remote legacy sessions while billing enforcement is off", async () => {
+  it("serves marked remote sessions", async () => {
     const server = await startTestServer();
     try {
       const issued = await Effect.runPromise(
@@ -1111,12 +1098,6 @@ describe("websocketRpcRouteLayer connection lifecycle", () => {
       const exit = waitForRpcExit(socket, "801");
       socket.send(makeRpcFrame(256, "801"));
       expect(await exit).toMatchObject({ exit: { _tag: "Success", value: "ok" } });
-
-      server.remoteSessions.closeAll("Remote authorization unavailable");
-      const afterPause = waitForRpcExit(socket, "802");
-      socket.send(makeRpcFrame(256, "802"));
-      expect(await afterPause).toMatchObject({ exit: { _tag: "Success", value: "ok" } });
-      expect(server.remoteSessions.list()).toEqual([]);
     } finally {
       await server.close();
     }

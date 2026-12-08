@@ -97,7 +97,7 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
     childThreadIds: ReadonlyArray<string>,
     requireStoredResult: boolean,
   ) =>
-    markReadByCreator && !context.remoteCaller && childThreadIds.length > 0
+    markReadByCreator && childThreadIds.length > 0
       ? markReadByCreator(context.callerThreadId, childThreadIds, requireStoredResult).pipe(
           Effect.catch((error) =>
             Effect.logWarning("gateway result-read bookkeeping failed", {
@@ -176,13 +176,11 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
     },
     handler: (args, context) =>
       Effect.gen(function* () {
-        const projectArg = readStringArg(args, "projectId", { required: !!context.remoteCaller });
+        const projectArg = readStringArg(args, "projectId");
         const instanceId = readStringArg(args, "instanceId");
-        const localCaller = context.remoteCaller
-          ? undefined
-          : yield* requireThreadShell(context.callerThreadId);
-        const callerMode = context.remoteCaller?.runtimeMode ?? localCaller?.runtimeMode;
-        const projectId = ProjectId.makeUnsafe((projectArg ?? localCaller?.projectId)!);
+        const localCaller = yield* requireThreadShell(context.callerThreadId);
+        const callerMode = localCaller.runtimeMode;
+        const projectId = ProjectId.makeUnsafe(projectArg ?? localCaller.projectId);
         const project = yield* snapshotQuery.getProjectShellById(projectId).pipe(
           Effect.mapError((error) => new ToolInputError(errorText(error))),
           Effect.flatMap(

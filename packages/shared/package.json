@@ -476,14 +476,6 @@
       "types": "./src/deviceHelperCache.ts",
       "import": "./src/deviceHelperCache.ts"
     },
-    "./transportRace": {
-      "types": "./src/transportRace.ts",
-      "import": "./src/transportRace.ts"
-    },
-    "./hostSecrets": {
-      "types": "./src/hostSecrets.ts",
-      "import": "./src/hostSecrets.ts"
-    },
     "./computerKeyNames": {
       "types": "./src/computerKeyNames.ts",
       "import": "./src/computerKeyNames.ts"

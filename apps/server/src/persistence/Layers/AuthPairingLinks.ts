@@ -1,7 +1,6 @@
 import { DateTime, Effect, Layer, Schema } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 import * as SqlSchema from "effect/unstable/sql/SqlSchema";
-import { makeRemotePairingQueries } from "./AuthPairingLinksRemote";
 
 import { toPersistenceSqlOrDecodeError } from "../Errors";
 import {
@@ -202,7 +201,6 @@ const makeAuthPairingLinkRepository = Effect.gen(function* () {
     listActive,
     revoke,
     getByCredential,
-    remote: makeRemotePairingQueries(sql),
   };
 });
 

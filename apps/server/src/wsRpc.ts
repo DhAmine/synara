@@ -123,7 +123,6 @@ import {
 } from "./projectAgent/libraryGit";
 import { ProjectAgentRepository } from "./persistence/Services/ProjectAgentRepository";
 import { authErrorResponse, makeEffectAuthRequest } from "./auth/effectHttp";
-import { runWithRemoteAdmission } from "./auth/remoteAccess";
 import {
   ServerAuth,
   AuthError,
@@ -284,7 +283,6 @@ import {
 import { makeMcpConnectorRpcHandlers } from "./wsMcpConnectorRpc";
 import { makeJiraRpcHandlers } from "./wsJiraRpc";
 import { JiraService } from "./jira/Services/JiraService";
-import { RemoteSessionRegistryService } from "./remoteSessions/sessionRegistry";
 
 import { isOwnerRole, projectProviderStatusesForWsSession } from "./wsOwnerOnly";
 import {
@@ -3803,7 +3801,6 @@ export function makeWebsocketRpcRouteLayer<R>(
           const config = yield* ServerConfig;
           const serverAuth = yield* ServerAuth;
           const sessions = yield* SessionCredentialService;
-          const remoteSessions = yield* RemoteSessionRegistryService;
           const url = trustedWebSocketRequestUrl(request, config);
           if (!url) {
             return HttpServerResponse.text("Forbidden", { status: 403 });
@@ -3831,7 +3828,7 @@ export function makeWebsocketRpcRouteLayer<R>(
           }
 
           const attachmentPrincipal = attachmentPrincipalForSession(authenticatedSession.sessionId);
-          const connection = sessions.runAuthenticatedConnection(
+          return yield* sessions.runAuthenticatedConnection(
             authenticatedSession.sessionId,
             runWithConnectionSession(request, {
               role: authenticatedSession.role,
@@ -3842,11 +3839,6 @@ export function makeWebsocketRpcRouteLayer<R>(
               ),
             }),
           );
-          if (authenticatedSession.accessOrigin === "local") return yield* connection;
-          // Modern device bridges already register their outer socket with this registry.
-          return yield* attachmentPrincipal.ownerId.startsWith("remote-device:")
-            ? connection
-            : runWithRemoteAdmission(remoteSessions, authenticatedSession, connection);
         }).pipe(
           Effect.catchTags({
             AuthError: (error) => Effect.succeed(authErrorResponse(error)),
@@ -3975,7 +3967,6 @@ const runAuthorizedFrameConnection = <E, R>(
   Effect.gen(function* () {
     const config = yield* ServerConfig;
     const serverAuth = yield* ServerAuth;
-    const remoteSessions = yield* RemoteSessionRegistryService;
     const sessions = yield* SessionCredentialService;
     const url = trustedWebSocketRequestUrl(request, config);
     if (url === null) return HttpServerResponse.text("Forbidden", { status: 403 });
@@ -3986,11 +3977,7 @@ const runAuthorizedFrameConnection = <E, R>(
       serverAuth,
     });
     return yield* authenticated
-      ? runWithRemoteAdmission(
-          remoteSessions,
-          authenticated,
-          sessions.runAuthenticatedConnection(authenticated.sessionId, connection),
-        )
+      ? sessions.runAuthenticatedConnection(authenticated.sessionId, connection)
       : connection;
   }).pipe(
     Effect.catch((error) =>
@@ -4005,14 +3992,14 @@ const runAuthorizedFrameConnection = <E, R>(
   );
 
 const deviceFrameRouteLayer = makeDeviceFrameRouteLayer<
-  ServerConfig | ServerAuth | RemoteSessionRegistryService | SessionCredentialService
+  ServerConfig | ServerAuth | SessionCredentialService
 >({
   authorizeUpgrade: authorizeFrameOrigin,
   runAuthorizedConnection: runAuthorizedFrameConnection,
 });
 
 const computerFrameRouteLayer = makeComputerFrameRouteLayer<
-  ServerConfig | ServerAuth | RemoteSessionRegistryService | SessionCredentialService
+  ServerConfig | ServerAuth | SessionCredentialService
 >({
   authorizeUpgrade: authorizeFrameOrigin,
   runAuthorizedConnection: runAuthorizedFrameConnection,

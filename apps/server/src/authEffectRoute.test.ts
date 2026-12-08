@@ -18,10 +18,6 @@ import { HttpRouter } from "effect/unstable/http";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { AuthError, ServerAuth, type ServerAuthShape } from "./auth/Services/ServerAuth";
-import {
-  RemoteSessionRegistry,
-  RemoteSessionRegistryService,
-} from "./remoteSessions/sessionRegistry";
 import { ProjectId } from "@synara/contracts";
 import {
   SessionCredentialService,
@@ -144,7 +140,6 @@ async function withAuthEffectServer(
     | typeof authEffectRouteLayer
     | typeof binaryUploadEffectRouteLayer = authEffectRouteLayer,
   overrides?: {
-    readonly remoteSessions?: RemoteSessionRegistry;
     readonly providerAdapterRegistry?: ProviderAdapterRegistryShape;
     readonly serverSettingsLayer?: Layer.Layer<ServerSettingsService, unknown>;
     readonly projectAgentRepository?: ProjectAgentRepositoryShape;
@@ -159,10 +154,6 @@ async function withAuthEffectServer(
         Layer.mergeAll(
           Layer.succeed(ServerConfig, config),
           Layer.succeed(ServerAuth, serverAuth),
-          Layer.succeed(
-            RemoteSessionRegistryService,
-            overrides?.remoteSessions ?? new RemoteSessionRegistry(),
-          ),
           Layer.succeed(SessionCredentialService, makeSessionCredentialService()),
           Layer.succeed(
             ProviderAdapterRegistry,
@@ -254,7 +245,6 @@ function mutationRequest(input: {
 
 describe("authEffectRouteLayer", () => {
   it("authenticates an explicit bearer header even beside the local upload token", async () => {
-    const remoteSessions = new RemoteSessionRegistry();
     const authenticateHttpRequest = vi.fn(() =>
       Effect.fail(new AuthError({ message: "Remote authorization unavailable.", status: 503 })),
     );
@@ -279,7 +269,6 @@ describe("authEffectRouteLayer", () => {
         expect(authenticateHttpRequest).toHaveBeenCalledTimes(1);
       },
       binaryUploadEffectRouteLayer,
-      { remoteSessions },
     );
   });
 

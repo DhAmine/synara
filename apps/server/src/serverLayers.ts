@@ -1,4 +1,3 @@
-import { RemoteDeviceTrustRepositoryLive } from "./persistence/Layers/RemoteDeviceTrust";
 import { ProjectionThreadMessageRepositoryLive } from "./persistence/Layers/ProjectionThreadMessages";
 import { OrchestrationCommandReceiptRepositoryLive } from "./persistence/Layers/OrchestrationCommandReceipts";
 import { QueuedTurnPromotionRepositoryLive } from "./persistence/Layers/QueuedTurnPromotions";
@@ -82,7 +81,6 @@ import { GitHubInboxServiceLive } from "./githubInbox/Layers/GitHubInboxService"
 import { GitLabCliLive } from "./git/Layers/GitLabCli";
 import { ProviderHealthLive } from "./provider/Layers/ProviderHealth";
 import { makeServerProviderLayer } from "./provider/runtimeLayer";
-import { RemoteSessionRegistryLive } from "./remoteSessions/sessionRegistry";
 
 export { makeServerProviderLayer } from "./provider/runtimeLayer";
 
@@ -128,8 +126,6 @@ export function makeServerRuntimeServicesLayer(
     ServerSecretStoreLive,
     ServerAuthPolicyLive,
     BootstrapCredentialServiceLive,
-    RemoteSessionRegistryLive,
-    RemoteDeviceTrustRepositoryLive,
     ServerEnvironmentLive,
     ServerLifecycleEventsLive,
     ServerEventLoopMonitorLive,

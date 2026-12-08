@@ -10,8 +10,7 @@ import { IsoDateTime, TrimmedNonEmptyString } from "./baseSchemas";
 
 /**
  * The transport the outbound session actually won (ADR 0007 preference
- * order). Mirrors `TransportKind` in @synara/shared/transportRace, which is
- * runtime code and cannot be imported here.
+ * order).
  */
 export const HostConnectionTransport = Schema.Literals([
   "loopback",
@@ -74,16 +73,6 @@ export const HostConnection = Schema.Struct({
   wsPath: TrimmedNonEmptyString,
 });
 export type HostConnection = typeof HostConnection.Type;
-
-export const HostsConnectInput = Schema.Struct({
-  hostId: TrimmedNonEmptyString,
-});
-export type HostsConnectInput = typeof HostsConnectInput.Type;
-
-export const HostsDisconnectInput = Schema.Struct({
-  hostId: TrimmedNonEmptyString,
-});
-export type HostsDisconnectInput = typeof HostsDisconnectInput.Type;
 
 export const DesiredHostConnection = Schema.Struct({
   hostId: TrimmedNonEmptyString,

@@ -39,22 +39,18 @@ export function makeConnectorTools(deps: {
       ) => Effect.Effect<unknown, unknown>,
     ): ToolEntry["handler"] =>
     (args, context) =>
-      context.remoteCaller
-        ? Effect.succeed(
-            mcpToolResultError("Manage connectors from a chat on the owning computer."),
-          )
-        : handler(args, context).pipe(
-            Effect.map(mcpToolResultJson),
-            Effect.catch((error) =>
-              Effect.succeed(
-                mcpToolResultError(
-                  error instanceof McpConnectorError
-                    ? error.message
-                    : "Could not prepare this connector request. Check its settings; no connector was approved by this tool.",
-                ),
-              ),
+      handler(args, context).pipe(
+        Effect.map(mcpToolResultJson),
+        Effect.catch((error) =>
+          Effect.succeed(
+            mcpToolResultError(
+              error instanceof McpConnectorError
+                ? error.message
+                : "Could not prepare this connector request. Check its settings; no connector was approved by this tool.",
             ),
-          );
+          ),
+        ),
+      );
   const surface = (proposal: McpConnectorProposal) =>
     deps.surface(proposal).pipe(Effect.as(proposalResult(proposal)));
   return [

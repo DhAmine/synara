@@ -6,7 +6,6 @@
 // Note: one contiguous slice of the former single ProviderCommandReactor.test.ts, in its
 //       original order, so CI can run the slices on separate workers.
 
-import { RemoteSessionRegistryLive } from "../../remoteSessions/sessionRegistry";
 import fs from "node:fs";
 import http from "node:http";
 import { createHash } from "node:crypto";
@@ -2616,10 +2615,7 @@ describe("ProviderCommandReactor", () => {
           Layer.provide(AuthCoreLive),
         );
         const authServices = await harness.runtime.runPromise(
-          Layer.buildWithScope(
-            Layer.mergeAll(auth, AuthCoreLive).pipe(Layer.provideMerge(RemoteSessionRegistryLive)),
-            serverScope,
-          ),
+          Layer.buildWithScope(Layer.mergeAll(auth, AuthCoreLive), serverScope),
         );
         const sessions = ServiceMap.get(authServices, SessionCredentialService);
         const leases = await Promise.all(

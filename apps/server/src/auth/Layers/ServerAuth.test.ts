@@ -3,10 +3,6 @@ import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { ServerConfig, type ServerConfigShape } from "../../config";
-import {
-  RemoteSessionRegistry,
-  RemoteSessionRegistryService,
-} from "../../remoteSessions/sessionRegistry";
 import { SessionCredentialService } from "../Services/SessionCredentialService";
 import { SqlitePersistenceMemory } from "../../persistence/Layers/Sqlite";
 import { AuthControlPlaneLive } from "./AuthControlPlane";
@@ -26,16 +22,12 @@ const authControlPlaneLayer = AuthControlPlaneLive.pipe(
   Layer.provide(BootstrapCredentialServiceLive),
   Layer.provide(sessionCredentialLayer),
 );
-const makeTestLayer = (
-  remoteSessions: RemoteSessionRegistry,
-  config: Partial<ServerConfigShape> = {},
-) =>
+const makeTestLayer = (config: Partial<ServerConfigShape> = {}) =>
   ServerAuthLive.pipe(
     Layer.provide(ServerAuthPolicyLive),
     Layer.provide(BootstrapCredentialServiceLive),
     Layer.provideMerge(sessionCredentialLayer),
     Layer.provide(authControlPlaneLayer),
-    Layer.provideMerge(Layer.succeed(RemoteSessionRegistryService, remoteSessions)),
     Layer.provide(SqlitePersistenceMemory),
     Layer.provide(ServerSecretStoreLive),
     Layer.provideMerge(
@@ -67,24 +59,12 @@ function makeCookieRequest(sessionToken: string, cookieName = "synara_session"):
 }
 
 const runServerAuthTest = <E>(
-  effect: Effect.Effect<
-    void,
-    E,
-    ServerAuth | SessionCredentialService | RemoteSessionRegistryService | ServerConfig
-  >,
-  options: { remoteSessions?: RemoteSessionRegistry; config?: Partial<ServerConfigShape> } = {},
-) =>
-  effect.pipe(
-    Effect.provide(
-      makeTestLayer(options.remoteSessions ?? new RemoteSessionRegistry(), options.config),
-    ),
-    Effect.scoped,
-    Effect.runPromise,
-  );
+  effect: Effect.Effect<void, E, ServerAuth | SessionCredentialService | ServerConfig>,
+  options: { config?: Partial<ServerConfigShape> } = {},
+) => effect.pipe(Effect.provide(makeTestLayer(options.config)), Effect.scoped, Effect.runPromise);
 
 describe("ServerAuthLive", () => {
   it("mints positive local cookie and bearer sessions only from the private desktop startup secret", async () => {
-    const remoteSessions = new RemoteSessionRegistry();
     await runServerAuthTest(
       Effect.gen(function* () {
         const serverAuth = yield* ServerAuth;
@@ -135,7 +115,6 @@ describe("ServerAuthLive", () => {
         ).toBe("remote");
       }),
       {
-        remoteSessions,
         config: { mode: "desktop", host: "127.0.0.1", authToken: "private-desktop-startup-secret" },
       },
     );

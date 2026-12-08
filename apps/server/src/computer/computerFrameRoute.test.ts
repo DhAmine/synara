@@ -25,8 +25,6 @@ import {
 } from "../auth/Services/SessionCredentialService";
 import { ServerConfig } from "../config";
 import { SqlitePersistenceMemory } from "../persistence/Layers/Sqlite";
-import { runWithRemoteAdmission } from "../auth/remoteAccess";
-import { RemoteSessionRegistry } from "../remoteSessions/sessionRegistry";
 import { ComputerService, type ComputerServiceShape } from "./Services/ComputerService";
 import {
   decodeResyncRequest,
@@ -103,7 +101,6 @@ describe("computer frame connection lifetime", () => {
           )
         : undefined;
       let sessions: SessionCredentialServiceShape | undefined;
-      const registry = new RemoteSessionRegistry();
       const unsubscribe = vi.fn();
       let sink: FrameSink | undefined;
       let subscriptions = 0;
@@ -128,10 +125,9 @@ describe("computer frame connection lifetime", () => {
         const token = header?.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
         return Effect.gen(function* () {
           const authenticated = yield* sessionService.verify(token);
-          return yield* runWithRemoteAdmission(
-            registry,
-            authenticated,
-            sessionService.runAuthenticatedConnection(authenticated.sessionId, connection),
+          return yield* sessionService.runAuthenticatedConnection(
+            authenticated.sessionId,
+            connection,
           );
         }).pipe(
           Effect.catch((error) =>
@@ -210,7 +206,6 @@ describe("computer frame connection lifetime", () => {
           return;
         }
 
-        registry.closeAll("Remote authorization unavailable");
         const nextFrame = once(client, "message", { signal: AbortSignal.timeout(2_000) });
         activeSink.send(Uint8Array.of(4, 5));
         expect((await nextFrame)[0]).toEqual(Buffer.from([4, 5]));

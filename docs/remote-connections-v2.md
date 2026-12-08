@@ -49,8 +49,7 @@ disconnects the previous account's runtimes without deleting saved pairings.
 Connections are directional: pairing a MacBook to a Mini does not automatically authorize the
 Mini to control the MacBook. Each execution host needs its own eligible Synara runtime, account
 registration, reachable endpoint and explicit device approval. The tested setup uses managed
-Cloudflare tunnels. `--ssh-forward-port` exposes a loopback entry point for manually arranged
-SSH forwarding.
+Cloudflare tunnels.
 
 ### Desktop-managed SSH hosts (Beta)
 

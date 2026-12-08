@@ -34,7 +34,6 @@ const componentSequencer = createPinnedShardSequencer({
   10: {
     "src/components/chat/group/GroupSettingsDialog.browser.tsx": 10,
     "src/components/SafariAccessOnboarding.browser.tsx": 10,
-    "src/components/settings/SyncKeyPairingPanel.browser.tsx": 10,
     "src/components/useRouteSpaceSync.browser.tsx": 10,
   },
 });

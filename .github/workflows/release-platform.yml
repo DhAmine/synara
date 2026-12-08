@@ -109,7 +109,7 @@ jobs:
           bun-version-file: package.json
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile --ignore-scripts --filter '!@synara/marketing'
+        run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Verify restored checkpoint identity and bytes
         id: restore_checkpoint

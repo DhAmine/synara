@@ -2,22 +2,10 @@
   "files": [],
   "references": [
     {
-      "path": "apps/api"
-    },
-    {
-      "path": "apps/api/cloudflare/tsconfig.json"
-    },
-    {
       "path": "apps/desktop"
     },
     {
       "path": "apps/desktop/tsconfig.fixtures.json"
-    },
-    {
-      "path": "apps/marketing"
-    },
-    {
-      "path": "apps/profiles"
     },
     {
       "path": "apps/server"

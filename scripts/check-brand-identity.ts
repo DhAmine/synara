@@ -68,17 +68,6 @@ const approvedIdentityLines: readonly ApprovedIdentityLine[] = [
     markdownSection: "## 0.7.0 - 2026-08-05",
     line: `**A review of the Synara codebase found an analytics configuration that came from the original ${retiredFirstSpacedDisplayName} codebase when Synara was created as a clone in March. We did not add it, and we have no access to the PostHog project receiving the events.**`,
   },
-  {
-    // The website's copy of the same published disclosure as CHANGELOG.md.
-    path: "apps/marketing/src/data/changelog.ts",
-    line: `"A review of the Synara codebase found an analytics configuration that came from the original ${retiredFirstDisplayName.slice(0, 2)} Code codebase when Synara was created as a clone in March.",`,
-  },
-  {
-    // A real user's words, quoted verbatim on the homepage. The retired name
-    // here refers to someone else's product, not to Synara's own identity.
-    path: "apps/marketing/src/data/testimonials.ts",
-    line: `"I've been using @trySynara for a few hours now. I'm really impressed. I'd already tried ${retiredFirstDisplayName.slice(0, 2)} Chat, Orca, and Terax, but none of them managed to grab my attention quite like Synara did.",`,
-  },
   // Preserve the recorded license provenance; these are exact attribution
   // lines, not permission to reintroduce retired product names in these docs.
   {
@@ -198,10 +187,6 @@ const approvedFixtureBundleIdentityPatterns = new Map<string, RegExp>(
 // screenshots behind reviewed digests so changing either one requires another
 // explicit visual identity audit instead of silently bypassing this guard.
 const approvedVisualAssetDigests = new Map<string, string>([
-  [
-    "apps/marketing/public/screenshot.jpeg",
-    "0b4be139f13dd08885a1aac26fc1f7c623697db157777d16360e985c93d47bcf",
-  ],
   [
     "assets/prod/synara-hero.jpeg",
     "07fbd00bde259b5ed2c69f404c00c1347de2fa46fa4a5e2aa70f016912dc2490",

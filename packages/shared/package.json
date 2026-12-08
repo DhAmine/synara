@@ -476,10 +476,6 @@
       "types": "./src/deviceHelperCache.ts",
       "import": "./src/deviceHelperCache.ts"
     },
-    "./deviceKey": {
-      "types": "./src/deviceKey.ts",
-      "import": "./src/deviceKey.ts"
-    },
     "./transportRace": {
       "types": "./src/transportRace.ts",
       "import": "./src/transportRace.ts"
@@ -588,10 +584,6 @@
       "types": "./src/installerDownloads.ts",
       "import": "./src/installerDownloads.ts"
     },
-    "./releaseDownloads": {
-      "types": "./src/releaseDownloads.ts",
-      "import": "./src/releaseDownloads.ts"
-    },
     "./sshRuntime": {
       "types": "./src/sshRuntime.ts",
       "import": "./src/sshRuntime.ts"
@@ -605,8 +597,7 @@
   },
   "dependencies": {
     "@synara/contracts": "workspace:*",
-    "effect": "catalog:",
-    "jose": "^6.1.0"
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/language-service": "catalog:",

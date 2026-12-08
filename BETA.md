@@ -456,21 +456,6 @@ settled, so the new storage starts fresh. This can also make previously accepted
 The `server.getEnvironment` descriptor advertises RPC support as
 `capabilities.composerPredictions`. Older servers may omit the capability.
 
-`accountInbox` is the account-saved Inbox history. In Stable, Beta and Remote, a signed-in computer
-automatically saves account/workspace-owned daily snapshots, including project names,
-and catches up its local history; **Save privately** requests an immediate update. Saved
-history can be read from the account API while its source computers are offline and
-survives source removal. Deleting a recap prevents automatic re-creation; an explicit
-Save can restore it. This history is separate from public profile publication
-and aggregate usage sync.
-
-Stable and Remote enable account profiles and aggregate usage sync for signed-in
-accounts by default; `SYNARA_ACCOUNT_PROFILE_SYNC=0` disables the feature. Beta and
-generic builds retain the server opt-in `SYNARA_ACCOUNT_PROFILE_SYNC=1`. The UI reads
-the server capability. New profiles remain private; publication is a separate
-explicit choice.
-See the [profiles trial guide](apps/profiles/README.md).
-
 `pull-request-auto-fix` enables the opt-in **Auto-fix CI** action in a pull
 request's menu. The server watches checks for an enabled PR and can ask its
 linked agent chat to address failures in both Stable and Beta. It keeps the chat

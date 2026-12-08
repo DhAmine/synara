@@ -264,8 +264,3 @@ png(mainFull, 180, "apps/web/public/apple-touch-icon.png", opaque: true)
 png(mainFull, 1024, "apps/web/public/synara.png")
 
 // Marketing and profile sites.
-png(mainFull, 2048, "apps/marketing/public/synara-icon.png")
-png(mainFull, 256, "apps/marketing/src/app/icon.png")
-png(mainFull, 180, "apps/marketing/src/app/apple-icon.png", opaque: true)
-png(mainFull, 180, "apps/profiles/src/app/apple-icon.png", opaque: true)
-ico(favicon, sizes: [16, 32, 48], "apps/profiles/public/favicon.ico")

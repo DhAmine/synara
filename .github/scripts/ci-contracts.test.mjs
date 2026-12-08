@@ -168,12 +168,10 @@ test("docs-only detection keeps code in docs-like trees on the code path", () =>
     "docs/release.md",
     "docs/img/a.png",
     "apps/web/notes.mdx",
-    "apps/marketing/content/post.json",
     ".github/evidence/shot.png",
   ])
     assert.ok(isDocsPath(path), path);
   for (const path of [
-    "apps/marketing/src/docs/page.tsx",
     "apps/web/src/assets/icons.ts",
     "apps/web/public/icon.png",
     ".github/workflows/ci.yml",
@@ -260,7 +258,7 @@ test("filtered scopes preserve lifecycle scripts and the scripts workspace links
       "static) bun install --frozen-lockfile --filter './' --filter '@synara/scripts'",
     ),
   );
-  assert.ok(setup.includes("runtime) bun install --frozen-lockfile --filter '!@synara/marketing'"));
+  assert.ok(setup.includes("runtime) bun install --frozen-lockfile --concurrent-scripts=1"));
   assert.ok(!setup.includes("--ignore-scripts"));
   assert.ok(setup.includes("inputs.turbo == 'true'"));
   const turbo = JSON.parse(read("../../turbo.json"));
@@ -303,7 +301,7 @@ test("caches restore in every consumer and save from one owner per key", () => {
   assert.ok(fingerprint.includes("node scripts/ci-install-key.ts"));
   assert.ok(
     steps["Install dependencies"].includes(
-      "server) bun install --frozen-lockfile --filter './' --filter '@synara/cli' --filter '@synara/desktop' --filter '@synara/analytics' --concurrent-scripts=1",
+      "server) bun install --frozen-lockfile --filter './' --filter '@synara/cli' --filter '@synara/desktop' --concurrent-scripts=1",
     ),
   );
   const restore = steps["Restore node_modules"];
@@ -760,11 +758,11 @@ test("Windows uses the runner-volume cache and Web installs only its dependency 
     .map((line) => line.replace(/^        /, ""))
     .join("\n");
   for (const [platform, scope, filters] of [
-    ["Windows", "runtime", ["!@synara/marketing"]],
-    ["Linux", "runtime", ["!@synara/marketing"]],
-    ["macOS", "runtime", ["!@synara/marketing"]],
+    ["Windows", "runtime", []],
+    ["Linux", "runtime", []],
+    ["macOS", "runtime", []],
     ["Linux", "web", ["./", "@synara/web"]],
-    ["Linux", "server", ["./", "@synara/cli", "@synara/desktop", "@synara/analytics"]],
+    ["Linux", "server", ["./", "@synara/cli", "@synara/desktop"]],
   ]) {
     const result = spawnSync(
       "bash",

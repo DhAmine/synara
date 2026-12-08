@@ -173,7 +173,6 @@ describe("browser CI partitions", () => {
     const expectedPins = {
       "src/components/chat/group/GroupSettingsDialog.browser.tsx": 10,
       "src/components/SafariAccessOnboarding.browser.tsx": 10,
-      "src/components/settings/SyncKeyPairingPanel.browser.tsx": 10,
       "src/components/useRouteSpaceSync.browser.tsx": 10,
     };
     for (const [file, index] of Object.entries(expectedPins)) {

@@ -413,7 +413,6 @@ async function verifyReleaseWorkflowSafety(): Promise<void> {
     // filtered install must keep the server workspace beside @synara/scripts.
     if (
       args.includes("--filter") &&
-      !args.includes("'!@synara/marketing'") &&
       !(args.includes("'@synara/scripts'") && args.includes("'@synara/cli'"))
     ) {
       throw new Error(

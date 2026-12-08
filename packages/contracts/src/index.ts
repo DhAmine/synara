@@ -41,6 +41,7 @@ export * from "./git";
 export * from "./githubProjectProvisioning";
 export * from "./pullRequests";
 export * from "./pullRequestAutoFix";
+export * from "./pullRequestAutoMerge";
 export * from "./githubInbox";
 export * from "./jira";
 export * from "./jiraRpc";

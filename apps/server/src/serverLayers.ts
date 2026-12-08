@@ -76,6 +76,8 @@ import { ManagedAttachmentCleanupLive } from "./managedAttachmentCleanup";
 import { PullRequestServiceLive } from "./pullRequests/Layers/PullRequestService";
 import { PullRequestAutoFixRepositoryLive } from "./persistence/Layers/PullRequestAutoFixRepository";
 import { PullRequestAutoFixServiceLive } from "./pullRequestAutoFix/Layers/PullRequestAutoFixService";
+import { PullRequestAutoMergeRepositoryLive } from "./persistence/Layers/PullRequestAutoMergeRepository";
+import { PullRequestAutoMergeServiceLive } from "./pullRequestAutoMerge/Layers/PullRequestAutoMergeService";
 import { ComposerPredictionServiceLive } from "./composerPrediction/Layers/ComposerPredictionService";
 import { GitHubInboxServiceLive } from "./githubInbox/Layers/GitHubInboxService";
 import { GitLabCliLive } from "./git/Layers/GitLabCli";
@@ -156,6 +158,7 @@ export function makeServerRuntimeServicesLayer(
     ExternalMcpRepositoryLive,
     ProjectPullRequestPinsLive,
     PullRequestAutoFixRepositoryLive,
+    PullRequestAutoMergeRepositoryLive,
     ThreadDiagnosticsQueryLive,
   ).pipe(Layer.provideMerge(NodeServices.layer));
 
@@ -178,6 +181,7 @@ export function makeServerRuntimeServicesLayer(
     ExternalMcpServiceLive,
     GitHubInboxServiceLive,
     PullRequestAutoFixServiceLive,
+    PullRequestAutoMergeServiceLive,
     ComposerPredictionServiceLive,
     AutomationServiceLive,
   ).pipe(Layer.provideMerge(tier1));

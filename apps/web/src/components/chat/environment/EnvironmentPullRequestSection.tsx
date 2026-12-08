@@ -21,6 +21,7 @@ import type {
   PullRequestDetailInput,
   PullRequestMergeMethod,
   PullRequestAutoFixState,
+  PullRequestAutoMergeState,
   ThreadId,
 } from "@synara/contracts";
 import { githubAvatarUrlForLogin } from "@synara/shared/githubAvatar";
@@ -33,7 +34,7 @@ import {
   visiblePullRequestLinks,
 } from "@synara/shared/threadPullRequestLinks";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ComposerPickerMenuPopup, ComposerPickerMenuSubPopup } from "../ComposerPickerMenuPopup";
 import { MENU_ICON_CLASS_NAME } from "../composerPickerStyles";
@@ -75,6 +76,7 @@ import {
   ChatBubbleIcon,
   ChatBubblePlusIcon,
   CircleAlertIcon,
+  ClockIcon,
   CircleCheckIcon,
   DiffIcon,
   GitHubMarkIcon,
@@ -95,8 +97,10 @@ import { useAppSettings } from "~/appSettings";
 import {
   pullRequestActionMutationOptions,
   pullRequestAutoFixQueryOptions,
+  pullRequestAutoMergeQueryOptions,
   pullRequestDetailQueryOptions,
   pullRequestSetAutoFixMutationOptions,
+  pullRequestSetAutoMergeMutationOptions,
 } from "~/lib/pullRequestReactQuery";
 import { type PullRequestContextScope } from "~/lib/pullRequestContext";
 import { formatRelativeTime } from "~/lib/relativeTime";
@@ -116,8 +120,12 @@ import {
 import {
   buildPullRequestContextCard,
   describePullRequestAutoFix,
+  describePullRequestAutoMerge,
   describePullRequestComment,
   findPullRequestAutoFixState,
+  findPullRequestAutoMergeState,
+  pullRequestStatusNotice,
+  type PullRequestStatusSnapshot,
   PULL_REQUEST_CHECK_STATUS_LABELS,
   PULL_REQUEST_CHECKS_TONE_TEXT_CLASS,
   summarizePullRequestChecks,
@@ -381,6 +389,108 @@ function MenuRowLabel({
   );
 }
 
+/** Auto-merge: one parent row whose submenu picks the merge method, or Off. */
+function PullRequestAutoMergeMenu(props: {
+  threadId: ThreadId;
+  url: string;
+  state: PullRequestAutoMergeState | null;
+  allowedMethods: ReadonlyArray<PullRequestMergeMethod>;
+  /** Why the row is unavailable (draft, methods still loading), or null. */
+  unavailableReason: string | null;
+  loading: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const mutation = useMutation(pullRequestSetAutoMergeMutationOptions(queryClient));
+  const display = describePullRequestAutoMerge(props.state);
+  const select = (value: string) => {
+    const method = props.allowedMethods.find((candidate) => candidate === value);
+    if (!method && props.state === null) return;
+    mutation.mutate(
+      {
+        threadId: props.threadId,
+        pullRequestUrl: props.state?.pullRequestUrl ?? props.url,
+        enabled: method !== undefined,
+        ...(method ? { mergeMethod: method } : {}),
+      },
+      {
+        onSuccess: (result) => {
+          if (result.merged) {
+            toastManager.add({
+              type: "success",
+              timeout: DEFAULT_TOAST_TIMEOUT_MS,
+              title: "Pull request merged",
+            });
+          }
+        },
+        onError: (error) => {
+          toastManager.add({
+            type: "error",
+            timeout: DEFAULT_TOAST_TIMEOUT_MS,
+            title: "Couldn't update Auto-merge",
+            description: error instanceof Error ? error.message : undefined,
+          });
+        },
+      },
+    );
+  };
+  const disabled = props.unavailableReason !== null || mutation.isPending;
+  return (
+    <MenuSub keepOpenOnFocusOut>
+      <MenuSubTrigger
+        disabled={disabled}
+        title={props.unavailableReason ?? display.title}
+        data-testid="pr-auto-merge"
+      >
+        <MenuRowLabel
+          icon={<ClockIcon className={MENU_ICON_CLASS_NAME} aria-hidden />}
+          label="Auto-merge"
+          trailing={props.loading ? "Loading…" : display.trailing}
+        />
+      </MenuSubTrigger>
+      <ComposerPickerMenuSubPopup side={SUBMENU_SIDE} className="w-56 min-w-56">
+        <MenuRadioGroup value={display.method ?? "off"} onValueChange={select}>
+          <MenuRadioItem value="off" disabled={mutation.isPending}>
+            <span>Off</span>
+          </MenuRadioItem>
+          {props.allowedMethods.map((method) => (
+            <MenuRadioItem key={method} value={method} disabled={mutation.isPending}>
+              <span>{MERGE_METHOD_LABELS[method]}</span>
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </ComposerPickerMenuSubPopup>
+    </MenuSub>
+  );
+}
+
+/**
+ * Toasts when the shown pull request's status changes between polls: checks fail, conflicts
+ * appear, it becomes ready to merge, or it merges. The first observation never notifies.
+ */
+function usePullRequestStatusNotices(snapshot: PullRequestStatusSnapshot | null, label: string) {
+  const previous = useRef<PullRequestStatusSnapshot | null>(null);
+  const url = snapshot?.url ?? null;
+  const state = snapshot?.state ?? null;
+  const checksTone = snapshot?.checksTone ?? null;
+  const mergeability = snapshot?.mergeability ?? null;
+  useEffect(() => {
+    if (url === null || state === null || checksTone === null) {
+      previous.current = null;
+      return;
+    }
+    const next: PullRequestStatusSnapshot = { url, state, checksTone, mergeability };
+    const notice = pullRequestStatusNotice(previous.current, next, label);
+    previous.current = next;
+    if (notice) {
+      toastManager.add({
+        type: notice.type,
+        timeout: DEFAULT_TOAST_TIMEOUT_MS,
+        title: notice.title,
+      });
+    }
+  }, [url, state, checksTone, mergeability, label]);
+}
+
 export function EnvironmentPullRequestSection({
   gitCwd,
   enabled,
@@ -478,6 +588,23 @@ export function EnvironmentPullRequestSection({
   const autoFixQuery = useQuery(
     pullRequestAutoFixQueryOptions(activeThreadId, enabled && autoFixAvailable),
   );
+  // Auto-merge goes through the same GitHub-backed actions as Merge, so it needs `actionInput`.
+  const autoMergeAvailable =
+    activeThreadId !== null && displayPr?.state === "open" && actionInput !== null;
+  const autoMergeQuery = useQuery(
+    pullRequestAutoMergeQueryOptions(activeThreadId, enabled && autoMergeAvailable),
+  );
+  usePullRequestStatusNotices(
+    enabled && displayPr && snapshotQuery.data
+      ? {
+          url: displayPr.url,
+          state: displayPr.state,
+          checksTone: summarizePullRequestChecks(snapshotQuery.data.checks).tone,
+          mergeability: displayPr.mergeability ?? null,
+        }
+      : null,
+    displayPr ? `PR #${displayPr.number}` : "",
+  );
 
   const linkPullRequest = async (pullRequest: OrchestrationThreadPullRequest) => {
     if (!activeThreadId) return;
@@ -557,6 +684,10 @@ export function EnvironmentPullRequestSection({
   const settledState = displayPr.state !== "open" ? displayPr.state : null;
   const autoFixStates = autoFixQuery.data?.states ?? [];
   const autoFixState = findPullRequestAutoFixState(autoFixStates, displayPr.url);
+  const autoMergeState = findPullRequestAutoMergeState(
+    autoMergeQuery.data?.states ?? [],
+    displayPr.url,
+  );
   // The other PRs of this PR's stack, each with its own Auto-fix CI checkbox.
   const stackRows =
     autoFixAvailable && detailQuery.data?.stack
@@ -1049,6 +1180,31 @@ export function EnvironmentPullRequestSection({
                     ))}
                   </ComposerPickerMenuSubPopup>
                 </MenuSub>
+              ) : null}
+
+              {/* Opt-in: GitHub's native auto-merge, or the server merges once the PR is
+                  ready when the repository has none. Off stays reachable while it is on. */}
+              {canRunActions && autoMergeAvailable && activeThreadId ? (
+                <PullRequestAutoMergeMenu
+                  threadId={activeThreadId}
+                  url={displayPr.url}
+                  state={autoMergeState}
+                  allowedMethods={allowedMergeMethods}
+                  unavailableReason={
+                    autoMergeState !== null
+                      ? null
+                      : displayPr.isDraft
+                        ? "Mark the pull request ready for review before turning on Auto-merge"
+                        : detail
+                          ? allowedMergeMethods.length === 0
+                            ? "No merge method is allowed for this repository"
+                            : null
+                          : detailQuery.isError
+                            ? "Couldn't load the repository's merge methods"
+                            : "Loading merge methods…"
+                  }
+                  loading={autoMergeQuery.isPending}
+                />
               ) : null}
             </>
           ) : null}

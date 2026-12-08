@@ -11,6 +11,7 @@ import {
   type GitPullRequestCheck,
   type GitPullRequestComment,
   type PullRequestAutoFixState,
+  type PullRequestAutoMergeState,
   type PullRequestCheck,
   type PullRequestComment,
 } from "@synara/contracts";
@@ -791,4 +792,94 @@ export function createGitHubItemContextDraft(
       item.itemKind === "pullRequest" ? item.url : buildGitHubItemReferencePrompt(item, options),
   });
   return item.itemKind === "issue" ? { ...draft, itemKind: "issue" } : draft;
+}
+
+export function findPullRequestAutoMergeState(
+  states: ReadonlyArray<PullRequestAutoMergeState>,
+  pullRequestUrl: string | null | undefined,
+): PullRequestAutoMergeState | null {
+  const url = normalizeGitHubPullRequestUrl(pullRequestUrl);
+  return url
+    ? (states.find((state) => normalizeGitHubPullRequestUrl(state.pullRequestUrl) === url) ?? null)
+    : null;
+}
+
+export interface PullRequestAutoMergeDisplay {
+  /** Selected merge method, or null while Auto-merge is off (a paused row reads as off). */
+  method: PullRequestAutoMergeState["mergeMethod"] | null;
+  trailing: string | null;
+  title: string;
+}
+
+export function describePullRequestAutoMerge(
+  state: PullRequestAutoMergeState | null,
+): PullRequestAutoMergeDisplay {
+  if (state === null) {
+    return {
+      method: null,
+      trailing: null,
+      title: "Merge this pull request automatically once its checks pass and nothing blocks it",
+    };
+  }
+  if (state.status === "paused") {
+    return {
+      method: null,
+      trailing: "Paused",
+      title: `Paused: ${state.lastError ?? "the merge failed"}. Choose a method to try again.`,
+    };
+  }
+  return state.mode === "github"
+    ? {
+        method: state.mergeMethod,
+        trailing: "On",
+        title: "GitHub merges this pull request when it is ready",
+      }
+    : {
+        method: state.mergeMethod,
+        trailing: "On",
+        title: "Synara merges this pull request when its checks pass and nothing blocks it",
+      };
+}
+
+/** What the section shows of a watched PR, compared across polls for notifications. */
+export interface PullRequestStatusSnapshot {
+  url: string;
+  state: "open" | "closed" | "merged";
+  checksTone: PullRequestChecksTone;
+  mergeability: "mergeable" | "conflicting" | "unknown" | null;
+}
+
+export interface PullRequestStatusNotice {
+  type: "success" | "error" | "info";
+  title: string;
+}
+
+/**
+ * A notice for a change between two polls of the same pull request, or null. Only transitions
+ * notify: the first observation, and anything about a different PR, never does.
+ */
+export function pullRequestStatusNotice(
+  previous: PullRequestStatusSnapshot | null,
+  next: PullRequestStatusSnapshot,
+  label: string,
+): PullRequestStatusNotice | null {
+  if (!previous || previous.url !== next.url) return null;
+  if (previous.state !== "merged" && next.state === "merged") {
+    return { type: "success", title: `${label} was merged` };
+  }
+  if (next.state !== "open") return null;
+  if (previous.checksTone !== "failure" && next.checksTone === "failure") {
+    return { type: "error", title: `Checks failed on ${label}` };
+  }
+  if (previous.mergeability !== "conflicting" && next.mergeability === "conflicting") {
+    return { type: "error", title: `${label} has merge conflicts` };
+  }
+  if (
+    next.checksTone === "success" &&
+    next.mergeability === "mergeable" &&
+    (previous.checksTone !== "success" || previous.mergeability !== "mergeable")
+  ) {
+    return { type: "success", title: `${label} is ready to merge` };
+  }
+  return null;
 }

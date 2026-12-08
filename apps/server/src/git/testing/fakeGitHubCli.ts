@@ -27,6 +27,7 @@ import {
   type GitHubCliShape,
   type GitHubIssueDetailData,
   type GitHubPullRequestDetailData,
+  type GitHubPullRequestMergeReadiness,
   type GitHubPullRequestSummary,
   type GitHubRepositoryChangeProbe,
   type GitHubRepositoryInboxLookup,
@@ -71,6 +72,10 @@ export interface FakeGhScenario {
   mergeCapabilities?: PullRequestMergeCapabilities;
   pullRequestDiff?: { patch: string; truncated: boolean };
   mergeOutcome?: "merged" | "enqueued";
+  /** Answer of `getPullRequestMergeReadiness`; fails like a missing PR when unset. */
+  mergeReadiness?: GitHubPullRequestMergeReadiness;
+  /** Outcome of `setPullRequestAutoMerge` when turning it on; defaults to `enabled`. */
+  nativeAutoMergeOutcome?: "enabled" | "merged" | "unsupported";
 }
 
 export type FakePullRequest = NonNullable<FakeGhScenario["pullRequest"]>;
@@ -394,6 +399,35 @@ export function createGitHubCliWithFakeGh(scenario: FakeGhScenario = {}): {
         return scenario.failWith
           ? Effect.fail(scenario.failWith)
           : Effect.succeed({ mergeOutcome: scenario.mergeOutcome ?? null });
+      },
+      getPullRequestMergeReadiness: (input) => {
+        ghCalls.push(`pr view ${input.reference} --json merge-readiness`);
+        if (scenario.failWith) return Effect.fail(scenario.failWith);
+        return scenario.mergeReadiness
+          ? Effect.succeed(scenario.mergeReadiness)
+          : Effect.fail(
+              new GitHubCliError({
+                operation: "getPullRequestMergeReadiness",
+                detail: "Fake merge readiness was not configured.",
+              }),
+            );
+      },
+      setPullRequestAutoMerge: (input) => {
+        ghCalls.push(
+          input.enabled
+            ? `pr merge ${input.number} --repo ${input.repository} --auto --${input.mergeMethod}`
+            : `pr merge ${input.number} --repo ${input.repository} --disable-auto`,
+        );
+        if (scenario.failWith) return Effect.fail(scenario.failWith);
+        return Effect.succeed({
+          outcome: input.enabled ? (scenario.nativeAutoMergeOutcome ?? "enabled") : "disabled",
+        });
+      },
+      mergePullRequestAtHead: (input) => {
+        ghCalls.push(
+          `pr merge ${input.number} --repo ${input.repository} --${input.mergeMethod} --match-head-commit ${input.headSha}`,
+        );
+        return scenario.failWith ? Effect.fail(scenario.failWith) : Effect.void;
       },
       commentOnPullRequest: (input) => {
         ghCalls.push(`pr comment ${input.number} --repo ${input.repository}`);

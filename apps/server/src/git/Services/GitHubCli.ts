@@ -59,6 +59,23 @@ export interface GitHubPullRequestSummary {
   readonly updatedAt?: string | null;
 }
 
+/** Merge readiness of one pull request, see `getPullRequestMergeReadiness`. */
+export interface GitHubPullRequestMergeReadiness {
+  readonly number: number;
+  readonly url: string;
+  readonly state: "open" | "closed" | "merged";
+  readonly isDraft: boolean;
+  readonly mergeability: "mergeable" | "conflicting" | "unknown";
+  /** GitHub's `mergeStateStatus` (CLEAN, BLOCKED, BEHIND, DIRTY, UNSTABLE, ...), upper-cased. */
+  readonly mergeStateStatus: string | null;
+  /** APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or null when no review is involved. */
+  readonly reviewDecision: string | null;
+  readonly headSha: string | null;
+  readonly checks: ReadonlyArray<GitPullRequestCheck>;
+  /** True while GitHub's native auto-merge is enabled on the pull request. */
+  readonly autoMergeEnabled: boolean;
+}
+
 export interface GitHubRepositoryCloneUrls {
   readonly nameWithOwner: string;
   readonly url: string;
@@ -327,6 +344,45 @@ export interface GitHubCliShape {
     readonly action: "merge" | "ready" | "draft" | "close" | "reopen";
     readonly mergeMethod?: PullRequestMergeMethod;
   }) => Effect.Effect<{ readonly mergeOutcome: "merged" | "enqueued" | null }, GitHubCliError>;
+
+  /**
+   * Read what decides whether a pull request can merge now: state, draft, conflicts, GitHub's
+   * merge-state verdict, review decision, head commit, checks, and whether GitHub's own
+   * auto-merge is enabled on it. Used by the Auto-merge watcher.
+   */
+  readonly getPullRequestMergeReadiness: (input: {
+    readonly cwd: string;
+    readonly reference: string;
+  }) => Effect.Effect<GitHubPullRequestMergeReadiness, GitHubCliError>;
+
+  /**
+   * Turn GitHub's native auto-merge on or off for a pull request (`gh pr merge --auto` /
+   * `--disable-auto`). `unsupported` means the repository does not allow native auto-merge
+   * for this pull request, so the caller has to merge it itself; `merged` means GitHub merged
+   * it right away because it was already mergeable.
+   */
+  readonly setPullRequestAutoMerge: (input: {
+    readonly cwd: string;
+    readonly repository: string;
+    readonly number: number;
+    readonly enabled: boolean;
+    readonly mergeMethod: PullRequestMergeMethod;
+  }) => Effect.Effect<
+    { readonly outcome: "enabled" | "disabled" | "merged" | "unsupported" },
+    GitHubCliError
+  >;
+
+  /**
+   * Merge a pull request only if its head is still `headSha` (`--match-head-commit`), so a push
+   * that lands after the readiness check is never merged unchecked.
+   */
+  readonly mergePullRequestAtHead: (input: {
+    readonly cwd: string;
+    readonly repository: string;
+    readonly number: number;
+    readonly mergeMethod: PullRequestMergeMethod;
+    readonly headSha: string;
+  }) => Effect.Effect<void, GitHubCliError>;
 
   /**
    * Post an issue comment on a pull request as the authenticated gh user.

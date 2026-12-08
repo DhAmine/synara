@@ -321,6 +321,52 @@ const RawPullRequestDetailSchema = Schema.Struct({
   closedAt: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
+// `gh pr view --json ...` for the Auto-merge watcher: only what decides whether to merge.
+const RawPullRequestMergeReadinessSchema = Schema.Struct({
+  number: PositiveInt,
+  url: TrimmedNonEmptyString,
+  state: Schema.optional(Schema.NullOr(Schema.String)),
+  mergedAt: Schema.optional(Schema.NullOr(Schema.String)),
+  isDraft: Schema.optional(Schema.NullOr(Schema.Boolean)),
+  mergeable: Schema.optional(Schema.NullOr(Schema.String)),
+  mergeStateStatus: Schema.optional(Schema.NullOr(Schema.String)),
+  reviewDecision: Schema.optional(Schema.NullOr(Schema.String)),
+  headRefOid: Schema.optional(Schema.NullOr(Schema.String)),
+  autoMergeRequest: Schema.optional(Schema.NullOr(Schema.Unknown)),
+  ...RawPullRequestChecksSchema.fields,
+});
+
+const PULL_REQUEST_MERGE_READINESS_JSON_FIELDS =
+  "number,url,state,mergedAt,isDraft,mergeable,mergeStateStatus,reviewDecision,headRefOid,autoMergeRequest,statusCheckRollup";
+
+/**
+ * GitHub refuses `--auto` when the repository does not allow auto-merge, when no branch rule
+ * requires anything (so there is nothing to wait for), or when the PR is already clean. In all of
+ * those the server merges the PR itself once it is ready.
+ */
+const NATIVE_AUTO_MERGE_UNSUPPORTED_PATTERN =
+  /auto[- ]?merge is not allowed|auto[- ]?merge (?:is )?not enabled for this repository|is in (?:clean|unstable|has_hooks) status|protected branch rules not configured|not authorized to enable auto[- ]?merge/i;
+const NATIVE_AUTO_MERGE_NOT_ENABLED_PATTERN =
+  /auto[- ]?merge is not enabled|not (?:in|set to) auto[- ]?merge|no auto[- ]?merge request/i;
+
+export function classifyNativeAutoMergeOutput(input: {
+  readonly enabled: boolean;
+  readonly code: number | null;
+  readonly output: string;
+}): "enabled" | "disabled" | "merged" | "unsupported" | "failed" {
+  if (input.enabled) {
+    if (input.code === 0) {
+      return /\bmerged pull request\b|\bwas already merged\b/i.test(input.output)
+        ? "merged"
+        : "enabled";
+    }
+    return NATIVE_AUTO_MERGE_UNSUPPORTED_PATTERN.test(input.output) ? "unsupported" : "failed";
+  }
+  return input.code === 0 || NATIVE_AUTO_MERGE_NOT_ENABLED_PATTERN.test(input.output)
+    ? "disabled"
+    : "failed";
+}
+
 const RawGitHubPullRequestWithChecksSchema = Schema.Struct({
   ...RawGitHubPullRequestSchema.fields,
   ...RawPullRequestChecksSchema.fields,
@@ -1663,6 +1709,7 @@ function decodeGitHubJson<S extends Schema.Top>(
     | "getPullRequest"
     | "getRepositoryCloneUrls"
     | "getPullRequestWithChecks"
+    | "getPullRequestMergeReadiness"
     | "getPullRequestReviewComments"
     | "getPullRequestStack"
     | "listRepositoryInbox"
@@ -2512,6 +2559,89 @@ const makeGitHubCli = Effect.gen(function* () {
             );
           },
         ),
+      ),
+    getPullRequestMergeReadiness: (input) =>
+      execute({
+        cwd: input.cwd,
+        args: ["pr", "view", input.reference, "--json", PULL_REQUEST_MERGE_READINESS_JSON_FIELDS],
+      }).pipe(
+        Effect.map((result) => result.stdout.trim()),
+        Effect.flatMap((raw) =>
+          decodeGitHubJson(
+            raw,
+            RawPullRequestMergeReadinessSchema,
+            "getPullRequestMergeReadiness",
+            "GitHub CLI returned invalid pull request JSON.",
+          ),
+        ),
+        Effect.map((decoded) => ({
+          number: decoded.number,
+          url: decoded.url,
+          state: normalizePullRequestState(decoded),
+          isDraft: decoded.isDraft === true,
+          mergeability: normalizePullRequestMergeability(decoded.mergeable),
+          mergeStateStatus: decoded.mergeStateStatus?.trim().toUpperCase() || null,
+          reviewDecision: decoded.reviewDecision?.trim().toUpperCase() || null,
+          headSha: decoded.headRefOid?.trim() || null,
+          checks: normalizePullRequestChecks(decoded),
+          autoMergeEnabled: decoded.autoMergeRequest != null,
+        })),
+      ),
+    setPullRequestAutoMerge: (input) =>
+      validateRepository(input.repository, "setPullRequestAutoMerge").pipe(
+        Effect.flatMap((repository) =>
+          execute({
+            cwd: input.cwd,
+            args: [
+              "pr",
+              "merge",
+              String(input.number),
+              "--repo",
+              repositorySelector(repository),
+              ...(input.enabled ? ["--auto", `--${input.mergeMethod}`] : ["--disable-auto"]),
+            ],
+            allowNonZeroExit: true,
+          }),
+        ),
+        Effect.flatMap((result) => {
+          const output = `${result.stdout}\n${result.stderr}`;
+          const outcome = classifyNativeAutoMergeOutput({
+            enabled: input.enabled,
+            code: result.code,
+            output,
+          });
+          return outcome === "failed"
+            ? Effect.fail(
+                new GitHubCliError({
+                  operation: "setPullRequestAutoMerge",
+                  detail:
+                    result.stderr.trim() ||
+                    result.stdout.trim() ||
+                    "GitHub could not update auto-merge for the pull request.",
+                  reason: "other",
+                }),
+              )
+            : Effect.succeed({ outcome });
+        }),
+      ),
+    mergePullRequestAtHead: (input) =>
+      validateRepository(input.repository, "mergePullRequestAtHead").pipe(
+        Effect.flatMap((repository) =>
+          execute({
+            cwd: input.cwd,
+            args: [
+              "pr",
+              "merge",
+              String(input.number),
+              "--repo",
+              repositorySelector(repository),
+              `--${input.mergeMethod}`,
+              "--match-head-commit",
+              input.headSha,
+            ],
+          }),
+        ),
+        Effect.asVoid,
       ),
     commentOnPullRequest: (input) =>
       validateRepository(input.repository, "commentOnPullRequest").pipe(

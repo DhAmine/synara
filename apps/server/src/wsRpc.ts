@@ -304,6 +304,7 @@ import {
 } from "./wsSnapshotLiveStream";
 import { PullRequestService } from "./pullRequests/Services/PullRequestService";
 import { PullRequestAutoFixService } from "./pullRequestAutoFix/Services/PullRequestAutoFixService";
+import { PullRequestAutoMergeService } from "./pullRequestAutoMerge/Services/PullRequestAutoMergeService";
 import { ComposerPredictionService } from "./composerPrediction/Services/ComposerPredictionService";
 import {
   GitHubInboxRateLimitedError,
@@ -600,6 +601,7 @@ const makeWsRpcHandlersLayer = () =>
       const path = yield* Path.Path;
       const pullRequests = yield* PullRequestService;
       const pullRequestAutoFix = yield* PullRequestAutoFixService;
+      const pullRequestAutoMerge = yield* PullRequestAutoMergeService;
       const composerPrediction = yield* ComposerPredictionService;
       const githubInbox = yield* GitHubInboxService;
       const profileStatsQuery = yield* ProfileStatsQuery;
@@ -2467,6 +2469,10 @@ const makeWsRpcHandlersLayer = () =>
           rpcEffect(pullRequestAutoFix.get(input), "Failed to read Auto-fix CI"),
         [WS_METHODS.pullRequestsSetAutoFix]: (input) =>
           rpcEffect(pullRequestAutoFix.set(input), "Failed to update Auto-fix CI"),
+        [WS_METHODS.pullRequestsGetAutoMerge]: (input) =>
+          rpcEffect(pullRequestAutoMerge.get(input), "Failed to read Auto-merge"),
+        [WS_METHODS.pullRequestsSetAutoMerge]: (input) =>
+          rpcEffect(pullRequestAutoMerge.set(input), "Failed to update Auto-merge"),
         [WS_METHODS.gitListBranches]: (input) =>
           rpcEffect(git.listBranches(input), "Failed to list branches"),
         [WS_METHODS.gitListRecentCommits]: (input) =>

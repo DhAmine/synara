@@ -36,6 +36,8 @@ const {
   runPullRequestAction,
   getAutoFix,
   setAutoFix,
+  getAutoMerge,
+  setAutoMerge,
   getSettings,
   dispatchCommand,
 } = vi.hoisted(() => ({
@@ -44,6 +46,8 @@ const {
   getPullRequestDetail: vi.fn<NativeApi["pullRequests"]["detail"]>(),
   getAutoFix: vi.fn<NativeApi["pullRequests"]["getAutoFix"]>(),
   setAutoFix: vi.fn<NativeApi["pullRequests"]["setAutoFix"]>(),
+  getAutoMerge: vi.fn<NativeApi["pullRequests"]["getAutoMerge"]>(),
+  setAutoMerge: vi.fn<NativeApi["pullRequests"]["setAutoMerge"]>(),
   getSettings: vi.fn<NativeApi["server"]["getSettings"]>(),
   runPullRequestAction: vi.fn<NativeApi["pullRequests"]["action"]>(),
   dispatchCommand: vi.fn<NativeApi["orchestration"]["dispatchCommand"]>(),
@@ -60,6 +64,8 @@ vi.mock("~/nativeApi", () => ({
       action: runPullRequestAction,
       getAutoFix,
       setAutoFix,
+      getAutoMerge,
+      setAutoMerge,
     },
     server: {
       getSettings,
@@ -178,6 +184,7 @@ function draftCards() {
 describe("EnvironmentPullRequestSection", () => {
   beforeEach(() => {
     getAutoFix.mockResolvedValue({ states: [] });
+    getAutoMerge.mockResolvedValue({ states: [] });
     getSettings.mockResolvedValue(DEFAULT_SERVER_SETTINGS_VIEW);
   });
   it("turns off a redirected PR through its canonical identity and clears its visible checkbox", async () => {
@@ -666,6 +673,44 @@ describe("EnvironmentPullRequestSection thread links", () => {
         url: sibling.url,
       }),
     );
+  });
+
+  it("turns Auto-merge on with the chosen merge method", async () => {
+    const projectId = ProjectId.makeUnsafe("auto-merge-project");
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(
+      pullRequestQueryKeys.detail({ projectId, repository: "example/synara", number: 321 }),
+      {
+        mergeCapabilities: { merge: true, squash: true, rebase: false, deleteBranchOnMerge: false },
+        stack: null,
+      },
+    );
+    setAutoMerge.mockResolvedValue({
+      state: {
+        threadId,
+        pullRequestUrl: pullRequest.url,
+        mergeMethod: "squash",
+        mode: "github",
+        status: "waiting",
+        lastError: null,
+        updatedAt: "2026-12-08T10:00:00.000Z",
+      },
+    });
+    await render(section(queryClient, vi.fn(), { projectId }));
+    await page.getByText("#321 Keep PR context visible", { exact: true }).click();
+    const row = page.getByTestId("pr-auto-merge");
+    await expect.element(row).toBeVisible();
+    await row.hover();
+    await expect
+      .element(page.getByText("Rebase and merge", { exact: true }))
+      .not.toBeInTheDocument();
+    await page.getByRole("menuitemradio", { name: "Squash and merge" }).click();
+    await expect
+      .poll(() => setAutoMerge.mock.calls)
+      .toEqual([
+        [{ threadId, pullRequestUrl: pullRequest.url, enabled: true, mergeMethod: "squash" }],
+      ]);
+    await expect.element(row).toHaveTextContent("On");
   });
 
   it("offers to link a PR when the thread has none", async () => {

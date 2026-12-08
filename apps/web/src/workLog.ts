@@ -1543,7 +1543,8 @@ function shouldKeepActivityForWorkLog(
 
   if (
     activity.kind === "pull-request.auto-fix.paused" ||
-    activity.kind === "pull-request.auto-fix.stopped"
+    activity.kind === "pull-request.auto-fix.stopped" ||
+    activity.kind.startsWith("pull-request.auto-merge.")
   )
     return true;
 

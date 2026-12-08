@@ -812,6 +812,8 @@ export function createWsNativeApi(): NativeApi {
       setPinned: (input) => executionRequest(WS_METHODS.pullRequestsSetPinned, input),
       getAutoFix: (input) => executionRequest(WS_METHODS.pullRequestsGetAutoFix, input),
       setAutoFix: (input) => executionRequest(WS_METHODS.pullRequestsSetAutoFix, input),
+      getAutoMerge: (input) => executionRequest(WS_METHODS.pullRequestsGetAutoMerge, input),
+      setAutoMerge: (input) => executionRequest(WS_METHODS.pullRequestsSetAutoMerge, input),
     },
     contextMenu: {
       show: async <T extends string>(

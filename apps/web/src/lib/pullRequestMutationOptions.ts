@@ -4,6 +4,8 @@ import type {
   PullRequestActionInput,
   PullRequestAutoFixListResult,
   PullRequestAutoFixSetInput,
+  PullRequestAutoMergeListResult,
+  PullRequestAutoMergeSetInput,
   PullRequestCommentInput,
   PullRequestSetPinnedInput,
   PullRequestState,
@@ -438,6 +440,30 @@ export function pullRequestSetAutoFixMutationOptions(queryClient: QueryClient) {
                 normalizeGitHubPullRequestUrl(state.pullRequestUrl) !==
                   normalizeGitHubPullRequestUrl(input.pullRequestUrl) &&
                 normalizeGitHubPullRequestUrl(state.requestedPullRequestUrl) !==
+                  normalizeGitHubPullRequestUrl(input.pullRequestUrl) &&
+                state.pullRequestUrl !== result.state?.pullRequestUrl,
+            ),
+            ...(result.state ? [result.state] : []),
+          ],
+        }),
+      );
+    },
+  });
+}
+
+/** Auto-merge switch of the PR menu. */
+export function pullRequestSetAutoMergeMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (input: PullRequestAutoMergeSetInput) =>
+      ensureNativeApi().pullRequests.setAutoMerge(input),
+    onSuccess: (result, input) => {
+      queryClient.setQueryData<PullRequestAutoMergeListResult>(
+        pullRequestQueryKeys.autoMerge(input.threadId),
+        (current) => ({
+          states: [
+            ...(current?.states ?? []).filter(
+              (state) =>
+                normalizeGitHubPullRequestUrl(state.pullRequestUrl) !==
                   normalizeGitHubPullRequestUrl(input.pullRequestUrl) &&
                 state.pullRequestUrl !== result.state?.pullRequestUrl,
             ),

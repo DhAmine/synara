@@ -248,6 +248,7 @@ import {
   PullRequestSetPinnedInput,
 } from "./pullRequests";
 import { PullRequestAutoFixGetInput, PullRequestAutoFixSetInput } from "./pullRequestAutoFix";
+import { PullRequestAutoMergeGetInput, PullRequestAutoMergeSetInput } from "./pullRequestAutoMerge";
 import {
   GitHubInboxListInput,
   GitHubIssueCommentInput,
@@ -416,6 +417,8 @@ export const WS_METHODS = {
   pullRequestsSetPinned: "pullRequests.setPinned",
   pullRequestsGetAutoFix: "pullRequests.getAutoFix",
   pullRequestsSetAutoFix: "pullRequests.setAutoFix",
+  pullRequestsGetAutoMerge: "pullRequests.getAutoMerge",
+  pullRequestsSetAutoMerge: "pullRequests.setAutoMerge",
 
   // Terminal methods
   terminalOpen: "terminal.open",
@@ -745,6 +748,8 @@ const WebSocketRequestBody = Schema.Union([
   tagRequestBody(WS_METHODS.pullRequestsSetPinned, PullRequestSetPinnedInput),
   tagRequestBody(WS_METHODS.pullRequestsGetAutoFix, PullRequestAutoFixGetInput),
   tagRequestBody(WS_METHODS.pullRequestsSetAutoFix, PullRequestAutoFixSetInput),
+  tagRequestBody(WS_METHODS.pullRequestsGetAutoMerge, PullRequestAutoMergeGetInput),
+  tagRequestBody(WS_METHODS.pullRequestsSetAutoMerge, PullRequestAutoMergeSetInput),
 
   // GitHub inbox (pull requests and issues)
   tagRequestBody(WS_METHODS.githubInboxList, GitHubInboxListInput),

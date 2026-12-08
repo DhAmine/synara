@@ -6951,18 +6951,21 @@ describe("deriveWorkLogEntries context window handling", () => {
     expect(entries[0]?.label).toBe("Ran command");
   });
 
-  it.each(["pull-request.auto-fix.paused", "pull-request.auto-fix.stopped"])(
-    "keeps thread-level %s notices in a turn-filtered transcript",
-    (kind) => {
-      const entries = deriveWorkLogEntries(
-        [makeActivity({ id: kind, kind, summary: "Auto-fix CI needs attention" })],
-        TurnId.makeUnsafe("visible-turn"),
-        { visibleTurnIds: new Set([TurnId.makeUnsafe("visible-turn")]) },
-      );
-      expect(entries).toHaveLength(1);
-      expect(entries[0]?.label).toBe("Auto-fix CI needs attention");
-    },
-  );
+  it.each([
+    "pull-request.auto-fix.paused",
+    "pull-request.auto-fix.stopped",
+    "pull-request.auto-merge.merged",
+    "pull-request.auto-merge.stopped",
+    "pull-request.auto-merge.paused",
+  ])("keeps thread-level %s notices in a turn-filtered transcript", (kind) => {
+    const entries = deriveWorkLogEntries(
+      [makeActivity({ id: kind, kind, summary: "Auto-fix CI needs attention" })],
+      TurnId.makeUnsafe("visible-turn"),
+      { visibleTurnIds: new Set([TurnId.makeUnsafe("visible-turn")]) },
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.label).toBe("Auto-fix CI needs attention");
+  });
   it("keeps thread-level compaction progress entries visible without a turn id", () => {
     const entries = deriveWorkLogEntries(
       [

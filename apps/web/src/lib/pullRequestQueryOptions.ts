@@ -28,6 +28,7 @@ export const pullRequestQueryKeys = {
       input?.number ?? null,
     ] as const,
   autoFix: (threadId: ThreadId | null) => ["pull-requests", "auto-fix", threadId] as const,
+  autoMerge: (threadId: ThreadId | null) => ["pull-requests", "auto-merge", threadId] as const,
 };
 
 /** Distinguish a cold-load failure from a background failure with usable cached data. */
@@ -83,6 +84,21 @@ export function pullRequestAutoFixQueryOptions(threadId: ThreadId | null, enable
     queryFn: () => {
       if (!threadId) throw new Error("Auto-fix CI is unavailable.");
       return ensureNativeApi().pullRequests.getAutoFix({ threadId });
+    },
+    enabled: enabled && threadId !== null,
+    staleTime: 15_000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+  });
+}
+
+/** Auto-merge state for a thread. The server watcher changes it every minute at most. */
+export function pullRequestAutoMergeQueryOptions(threadId: ThreadId | null, enabled: boolean) {
+  return queryOptions({
+    queryKey: pullRequestQueryKeys.autoMerge(threadId),
+    queryFn: () => {
+      if (!threadId) throw new Error("Auto-merge is unavailable.");
+      return ensureNativeApi().pullRequests.getAutoMerge({ threadId });
     },
     enabled: enabled && threadId !== null,
     staleTime: 15_000,

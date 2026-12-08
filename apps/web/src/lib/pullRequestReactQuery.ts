@@ -10,6 +10,7 @@ export {
 
 export {
   pullRequestAutoFixQueryOptions,
+  pullRequestAutoMergeQueryOptions,
   pullRequestDetailQueryOptions,
   pullRequestDiffQueryOptions,
   pullRequestQueryErrorState,
@@ -24,5 +25,6 @@ export {
   pullRequestMutationKeys,
   pullRequestsForceRefreshMutationOptions,
   pullRequestSetAutoFixMutationOptions,
+  pullRequestSetAutoMergeMutationOptions,
   pullRequestSetPinnedMutationOptions,
 } from "./pullRequestMutationOptions";

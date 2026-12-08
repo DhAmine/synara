@@ -240,6 +240,12 @@ import type {
   PullRequestAutoFixSetInput,
 } from "./pullRequestAutoFix";
 import type {
+  PullRequestAutoMergeGetInput,
+  PullRequestAutoMergeListResult,
+  PullRequestAutoMergeResult,
+  PullRequestAutoMergeSetInput,
+} from "./pullRequestAutoMerge";
+import type {
   GitHubInboxListInput,
   GitHubInboxListResult,
   GitHubIssueCommentInput,
@@ -1419,6 +1425,8 @@ export interface NativeApi {
     setPinned: (input: PullRequestSetPinnedInput) => Promise<PullRequestSetPinnedResult>;
     getAutoFix: (input: PullRequestAutoFixGetInput) => Promise<PullRequestAutoFixListResult>;
     setAutoFix: (input: PullRequestAutoFixSetInput) => Promise<PullRequestAutoFixResult>;
+    getAutoMerge: (input: PullRequestAutoMergeGetInput) => Promise<PullRequestAutoMergeListResult>;
+    setAutoMerge: (input: PullRequestAutoMergeSetInput) => Promise<PullRequestAutoMergeResult>;
   };
   contextMenu: {
     show: <T extends string>(

@@ -301,6 +301,12 @@ import {
   PullRequestAutoFixSetInput,
 } from "./pullRequestAutoFix";
 import {
+  PullRequestAutoMergeGetInput,
+  PullRequestAutoMergeListResult,
+  PullRequestAutoMergeResult,
+  PullRequestAutoMergeSetInput,
+} from "./pullRequestAutoMerge";
+import {
   GitHubInboxListInput,
   GitHubInboxListResult,
   GitHubIssueCommentInput,
@@ -1318,6 +1324,18 @@ export const WsPullRequestsGetAutoFixRpc = Rpc.make(WS_METHODS.pullRequestsGetAu
 export const WsPullRequestsSetAutoFixRpc = Rpc.make(WS_METHODS.pullRequestsSetAutoFix, {
   payload: PullRequestAutoFixSetInput,
   success: PullRequestAutoFixResult,
+  error: WsRpcError,
+});
+
+export const WsPullRequestsGetAutoMergeRpc = Rpc.make(WS_METHODS.pullRequestsGetAutoMerge, {
+  payload: PullRequestAutoMergeGetInput,
+  success: PullRequestAutoMergeListResult,
+  error: WsRpcError,
+});
+
+export const WsPullRequestsSetAutoMergeRpc = Rpc.make(WS_METHODS.pullRequestsSetAutoMerge, {
+  payload: PullRequestAutoMergeSetInput,
+  success: PullRequestAutoMergeResult,
   error: WsRpcError,
 });
 
@@ -2340,6 +2358,8 @@ export type WsFeatureRpc =
   | typeof WsPullRequestsSetPinnedRpc
   | typeof WsPullRequestsGetAutoFixRpc
   | typeof WsPullRequestsSetAutoFixRpc
+  | typeof WsPullRequestsGetAutoMergeRpc
+  | typeof WsPullRequestsSetAutoMergeRpc
   | typeof WsGitListBranchesRpc
   | typeof WsGitListRecentCommitsRpc
   | typeof WsGitCreateWorktreeRpc
@@ -2538,6 +2558,8 @@ const wsApplicationRpcGroup = RpcGroup.make(
   WsPullRequestsSetPinnedRpc,
   WsPullRequestsGetAutoFixRpc,
   WsPullRequestsSetAutoFixRpc,
+  WsPullRequestsGetAutoMergeRpc,
+  WsPullRequestsSetAutoMergeRpc,
   WsGitListBranchesRpc,
   WsGitListRecentCommitsRpc,
   WsGitCreateWorktreeRpc,

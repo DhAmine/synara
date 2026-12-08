@@ -971,6 +971,22 @@
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-700);
   --claude: #d97757;
+  /* Synara brand palette. Chrome colors come from the runtime theme (the Synara theme seeds
+     use these values); reach for these tokens for brand moments such as the splash. */
+  --brand-white: #ffffff;
+  --brand-soft-lavender: #e4dfff;
+  --brand-lavender: #b4a5f5;
+  --brand-violet: #7955ed;
+  --brand-indigo: #555cf6;
+  --brand-background: #0b0b10;
+  --brand-gradient: linear-gradient(
+    135deg,
+    var(--brand-white) 0%,
+    var(--brand-soft-lavender) 25%,
+    var(--brand-lavender) 50%,
+    var(--brand-violet) 75%,
+    var(--brand-indigo) 100%
+  );
   /* Beta brand: vivid Xcode-blue tile, black Synara mark, white BETA pill.
      The update pill uses the gradient with white text; the Beta badge
      uses the white pill with blue ink, mirroring the pill baked into
@@ -982,7 +998,7 @@
 
   @variant dark {
     color-scheme: dark;
-    --background: #0e0e0e;
+    --background: #0b0b10;
     --foreground: var(--color-neutral-100);
     --card: color-mix(in srgb, var(--background) 99%, var(--color-white));
     --card-foreground: var(--color-neutral-100);

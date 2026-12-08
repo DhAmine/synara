@@ -129,9 +129,20 @@ export const THEME_SEED_CATALOG: Record<string, Partial<Record<ThemeVariant, Chr
     },
   },
   codex: CODEX_THEME_SEEDS,
+  // Synara brand palette: violet accent; dark-first near-black surface with white ink.
   synara: {
-    dark: { ...CODEX_THEME_SEEDS.dark, accent: "#f2612d" },
-    light: { ...CODEX_THEME_SEEDS.light, accent: "#c74614" },
+    dark: {
+      ...CODEX_THEME_SEEDS.dark,
+      accent: "#7955ed",
+      ink: "#ffffff",
+      semanticColors: { ...CODEX_THEME_SEEDS.dark.semanticColors, skill: "#b4a5f5" },
+      surface: "#0b0b10",
+    },
+    light: {
+      ...CODEX_THEME_SEEDS.light,
+      accent: "#7955ed",
+      semanticColors: { ...CODEX_THEME_SEEDS.light.semanticColors, skill: "#7955ed" },
+    },
   },
   dracula: {
     dark: {

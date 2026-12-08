@@ -31,9 +31,9 @@ describe("parseStoredThemeState", () => {
   it.each([null, undefined, ""])("uses Synara for an absent stored theme (%j)", (raw) => {
     const state = parseStoredThemeState(raw);
     expect(state.codeThemeIds).toEqual({ dark: "synara", light: "synara" });
-    expect(state.chromeThemes.dark.accent).toBe("#f2612d");
-    expect(state.chromeThemes.light.accent).toBe("#c74614");
-    expect(state.mode).toBe("system");
+    expect(state.chromeThemes.dark.accent).toBe("#7955ed");
+    expect(state.chromeThemes.light.accent).toBe("#7955ed");
+    expect(state.mode).toBe("dark");
   });
 
   it.each(["dark", "light", "system"] as const)(
@@ -80,7 +80,7 @@ describe("parseStoredThemeState", () => {
     const saved = parseStoredThemeState("dark");
     const reset = resetThemeVariant(saved, "dark");
     expect(reset.codeThemeIds).toEqual({ dark: "synara", light: "codex" });
-    expect(reset.chromeThemes.dark.accent).toBe("#f2612d");
+    expect(reset.chromeThemes.dark.accent).toBe("#7955ed");
     expect(reset.chromeThemes.light).toEqual(saved.chromeThemes.light);
     expect(reset.mode).toBe("dark");
   });
@@ -364,8 +364,8 @@ describe("buildThemeCssVariables", () => {
       expect(vercel.variables["--codex-base-surface"]).toBe(
         codex.variables["--codex-base-surface"],
       );
-      // Editing a slot must not change the user's system-mode or other-slot choices.
-      expect(state.mode).toBe("system");
+      // Editing a slot must not change the user's mode or other-slot choices.
+      expect(state.mode).toBe(DEFAULT_THEME_STATE.mode);
       expect(state.chromeThemes.dark).toEqual(DEFAULT_THEME_STATE.chromeThemes.dark);
     },
   );

@@ -1,12 +1,21 @@
 <svg width="384" height="384" viewBox="64 64 384 384" fill="none" xmlns="http://www.w3.org/2000/svg">
 <style>
-  .synara-logo-fill { fill: #1c2933; }
+  .p { fill: #0b0b10; }
   @media (prefers-color-scheme: dark) {
-    .synara-logo-fill { fill: #f5f5f5; }
+    .p0 { fill: url(#g0); }
+    .p1 { fill: url(#g1); }
+    .p2 { fill: url(#g2); }
+    .p3 { fill: url(#g3); }
   }
 </style>
-<path class="synara-logo-fill" d="M64 170.667C64 110.933 110.933 64 170.667 64H234.667C248.889 64 256 71.1111 256 85.3333V104.533C256 183.467 183.467 247.467 104.533 247.467H85.3333C71.1111 247.467 64 240.356 64 226.133V170.667Z"/>
-<path class="synara-logo-fill" d="M288 85.3333C288 71.1111 295.111 64 309.333 64H349.867C405.333 64 448 108.8 448 164.267V209.067C448 221.867 441.6 228.267 428.8 228.267H392.533C330.667 228.267 288 185.6 288 123.733V85.3333Z"/>
-<path class="synara-logo-fill" d="M64 302.933C64 290.133 70.4 283.733 83.2 283.733H119.467C181.333 283.733 224 326.4 224 388.267V426.667C224 440.889 216.889 448 202.667 448H162.133C106.667 448 64 403.2 64 347.733V302.933Z"/>
-<path class="synara-logo-fill" d="M448 341.333C448 401.067 401.067 448 341.333 448H277.333C263.111 448 256 440.889 256 426.667V407.467C256 328.533 328.533 264.533 407.467 264.533H426.667C440.889 264.533 448 271.644 448 285.867V341.333Z"/>
+<defs>
+<linearGradient id="g0" x1="64" y1="64" x2="171.665" y2="251.787" gradientUnits="userSpaceOnUse"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#e4dfff"/></linearGradient>
+<linearGradient id="g1" x1="288" y1="228.267" x2="452.21" y2="68.3221" gradientUnits="userSpaceOnUse"><stop stop-color="#e4dfff"/><stop offset="1" stop-color="#7955ed"/></linearGradient>
+<linearGradient id="g2" x1="64" y1="448" x2="228.21" y2="288.055" gradientUnits="userSpaceOnUse"><stop stop-color="#7955ed"/><stop offset="1" stop-color="#e4dfff"/></linearGradient>
+<linearGradient id="g3" x1="256" y1="448" x2="439.277" y2="256.198" gradientUnits="userSpaceOnUse"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#b4a5f5"/></linearGradient>
+</defs>
+<path class="p p0" d="M64 170.667C64 110.933 110.933 64 170.667 64H234.667C248.889 64 256 71.1111 256 85.3333V104.533C256 183.467 183.467 247.467 104.533 247.467H85.3333C71.1111 247.467 64 240.356 64 226.133V170.667Z"/>
+<path class="p p1" d="M288 85.3333C288 71.1111 295.111 64 309.333 64H349.867C405.333 64 448 108.8 448 164.267V209.067C448 221.867 441.6 228.267 428.8 228.267H392.533C330.667 228.267 288 185.6 288 123.733V85.3333Z"/>
+<path class="p p2" d="M64 302.933C64 290.133 70.4 283.733 83.2 283.733H119.467C181.333 283.733 224 326.4 224 388.267V426.667C224 440.889 216.889 448 202.667 448H162.133C106.667 448 64 403.2 64 347.733V302.933Z"/>
+<path class="p p3" d="M448 341.333C448 401.067 401.067 448 341.333 448H277.333C263.111 448 256 440.889 256 426.667V407.467C256 328.533 328.533 264.533 407.467 264.533H426.667C440.889 264.533 448 271.644 448 285.867V341.333Z"/>
 </svg>

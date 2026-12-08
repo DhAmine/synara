@@ -345,7 +345,8 @@ export const DEFAULT_THEME_STATE: ThemeState = {
     light: "synara",
   },
   systemUiFont: true,
-  mode: "system",
+  // Dark-first: a fresh install opens in dark; Settings can still follow the system.
+  mode: "dark",
   translucency: DEFAULT_WINDOW_TRANSLUCENCY_BY_VARIANT,
 };
 

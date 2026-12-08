@@ -3,7 +3,7 @@
 // Shared branding primitive used by the web app and the public profile page.
 // Layer: profile-ui shared component.
 
-import type { SVGProps } from "react";
+import { type SVGProps, useId } from "react";
 import { cn } from "./cn";
 
 // Shared SVG path data for the Synara mark (four petals), drawn in a 512 frame.
@@ -16,8 +16,25 @@ export const SYNARA_LOGO_PATHS = [
   "M448 341.333C448 401.067 401.067 448 341.333 448H277.333C263.111 448 256 440.889 256 426.667V407.467C256 328.533 328.533 264.533 407.467 264.533H426.667C440.889 264.533 448 271.644 448 285.867V341.333Z",
 ] as const;
 
-export function SynaraLogo({ className, ...props }: SVGProps<SVGSVGElement>) {
+// The app icon's per-petal gradients (Figma "Intelligence · Gradient"), in the same 512 frame
+// as the paths. Brand palette: white, soft lavender, lavender, violet.
+const SYNARA_LOGO_GRADIENTS = [
+  { x1: 64, y1: 64, x2: 171.665, y2: 251.787, from: "#ffffff", to: "#e4dfff" },
+  { x1: 288, y1: 228.267, x2: 452.21, y2: 68.3221, from: "#e4dfff", to: "#7955ed" },
+  { x1: 64, y1: 448, x2: 228.21, y2: 288.055, from: "#7955ed", to: "#e4dfff" },
+  { x1: 256, y1: 448, x2: 439.277, y2: 256.198, from: "#ffffff", to: "#b4a5f5" },
+] as const;
+
+export function SynaraLogo({
+  className,
+  variant = "mono",
+  ...props
+}: SVGProps<SVGSVGElement> & {
+  /** `mono` follows `currentColor`; `gradient` is the full-color mark, made for dark surfaces. */
+  variant?: "mono" | "gradient";
+}) {
   const ariaLabel = props["aria-label"];
+  const gradientId = useId();
 
   return (
     <svg
@@ -28,8 +45,30 @@ export function SynaraLogo({ className, ...props }: SVGProps<SVGSVGElement>) {
       {...props}
       className={cn("shrink-0 text-foreground", className)}
     >
-      {SYNARA_LOGO_PATHS.map((path) => (
-        <path key={path} d={path} fill="currentColor" />
+      {variant === "gradient" ? (
+        <defs>
+          {SYNARA_LOGO_GRADIENTS.map((gradient, index) => (
+            <linearGradient
+              key={gradient.x1 + gradient.y1}
+              id={`${gradientId}-${index}`}
+              x1={gradient.x1}
+              y1={gradient.y1}
+              x2={gradient.x2}
+              y2={gradient.y2}
+              gradientUnits="userSpaceOnUse"
+            >
+              <stop stopColor={gradient.from} />
+              <stop offset="1" stopColor={gradient.to} />
+            </linearGradient>
+          ))}
+        </defs>
+      ) : null}
+      {SYNARA_LOGO_PATHS.map((path, index) => (
+        <path
+          key={path}
+          d={path}
+          fill={variant === "gradient" ? `url(#${gradientId}-${index})` : "currentColor"}
+        />
       ))}
     </svg>
   );

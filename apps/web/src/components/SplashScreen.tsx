@@ -23,7 +23,13 @@ export function SplashScreen({
     <RouteInsetSurface>
       <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center">
         <div className="flex flex-col items-center gap-5 select-none">
-          <SynaraLogo aria-label="Synara" className="size-24" />
+          {/* Full-color mark on the dark theme; the white petals need a dark surface. */}
+          <SynaraLogo
+            aria-label="Synara"
+            variant="gradient"
+            className="hidden size-24 dark:block"
+          />
+          <SynaraLogo aria-label="Synara" className="size-24 dark:hidden" />
 
           {errorMessage ? (
             <div className="flex max-w-sm flex-col items-center gap-3 px-6 text-center">

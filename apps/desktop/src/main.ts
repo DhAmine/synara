@@ -6370,7 +6370,7 @@ function getWindowMaterialOptions(): BrowserWindowConstructorOptions {
     return { transparent: true, backgroundColor: "#00000000" };
   }
   if (process.platform !== "darwin") {
-    return { backgroundColor: nativeTheme.shouldUseDarkColors ? "#181818" : "#ffffff" };
+    return { backgroundColor: nativeTheme.shouldUseDarkColors ? "#0b0b10" : "#ffffff" };
   }
   return {
     vibrancy: MAC_WINDOW_VIBRANCY,

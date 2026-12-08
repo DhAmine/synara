@@ -186,7 +186,6 @@ export const ROW_EXTRA_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
   "setting-provider-updates": ["settings:updateInstalledProviderToolsThatSynaraCanSafelyUpdate"],
   "setting-version": ["settings:currentApplicationVersionAbout"],
   "setting-app-tour": ["settings:appTourKeywords"],
-  "setting-release-history": ["settings:aRunningLogOfEveryUpdateNewestFirstChangelog"],
   "setting-keep-computer-awake": ["settings:caffeinateSleepMacOSPreventSleepKeepAwakeAgentWorking"],
   "setting-stay-awake-for-remote-access": [
     "Keep the Mac awake while plugged in and remote access is on. prevent sleep power battery",

@@ -42,18 +42,15 @@ import { useProjectImportDialogStore } from "~/projectImport/projectImportDialog
 import {
   AddPlusIcon,
   ArchiveIcon,
-  BookIcon,
   BotIcon,
   CircleQuestionIcon,
   ClockIcon,
   CodeReviewIcon,
   CopyIcon,
   CustomizeIcon,
-  FeedbackIcon,
   GitBranchIcon,
   ExternalLinkIcon,
   FolderOpenIcon,
-  GiftIcon,
   InboxIcon,
   KanbanIcon,
   TasksIcon,
@@ -354,9 +351,7 @@ import type { EditProjectValue } from "./EditProjectDialog";
 import { RenameThreadDialog } from "./RenameThreadDialog";
 import { SNOOZE_PRESETS } from "../lib/threadSnooze";
 import { GROUPS_ON, INBOX_ON, isBetaFeatureOn } from "../betaFeatures";
-import { sortEntriesByVersionDesc, type WhatsNewEntry } from "../whatsNew/logic";
 
-const LazyReleaseHistoryDialog = lazy(() => import("./ReleaseHistoryDialog"));
 // Panels and dialogs that stay closed at startup load on demand; `warmSidebarChunks`
 // fetches them once the workspace has hydrated so a first open does not wait on them.
 const loadRailAutomationsPanel = () => import("./RailAutomationsPanel");
@@ -401,8 +396,6 @@ import { useProviderStatusesForLocalConfig } from "../hooks/useProviderStatusesF
 import { summarizeProviderAccounts } from "../lib/providerAccountSummary";
 import { useThreadHandoff } from "../hooks/useThreadHandoff";
 import { useCreateProjectDialogStore } from "../createProjectDialogStore";
-import { useFeedbackDialogStore } from "../feedbackDialogStore";
-import { openExternalLink } from "~/lib/linkChips";
 import { selectThreadTerminalState, useTerminalStateStore } from "../terminalStateStore";
 import { toastManager } from "./ui/toast";
 import {
@@ -1029,28 +1022,14 @@ function ProjectSortMenu({
   );
 }
 
-const SYNARA_DOCS_URL = "https://trysynara.com/docs";
-
-// Cached once the user opens the Help menu; keeps the 365 KB changelog out of initial boot.
-let cachedHelpMenuReleaseEntries: readonly WhatsNewEntry[] | null = null;
-function loadHelpMenuReleaseEntries(): Promise<readonly WhatsNewEntry[]> {
-  if (cachedHelpMenuReleaseEntries) return Promise.resolve(cachedHelpMenuReleaseEntries);
-  return import("../whatsNew/entries").then(({ WHATS_NEW_ENTRIES }) => {
-    cachedHelpMenuReleaseEntries = sortEntriesByVersionDesc(WHATS_NEW_ENTRIES).slice(0, 3);
-    return cachedHelpMenuReleaseEntries;
-  });
-}
-
 // Footer help menu; swapped out for the desktop-update pill while an update is
 // available (see SidebarFooter).
 function SidebarHelpMenu({
   onOpenShortcuts,
-  onOpenFeedback,
   onCustomizeSidebar,
   inRail: inRailProp,
 }: {
   onOpenShortcuts: () => void;
-  onOpenFeedback: () => void;
   /** Null hides the entry (e.g. on surfaces without the primary nav block). */
   onCustomizeSidebar: (() => void) | null;
   /** Rail layout: the trigger takes the rail button look and the menu opens to the side. */
@@ -1059,115 +1038,41 @@ function SidebarHelpMenu({
   const { t } = useTranslation();
 
   const inRail = inRailProp ?? false;
-  const [releaseEntries, setReleaseEntries] = useState<readonly WhatsNewEntry[]>(
-    () => cachedHelpMenuReleaseEntries ?? [],
-  );
-  // `openCount` keys the dialog so each open remounts the accordion — its rows
-  // capture `defaultOpen` in mount state, so a stale mount would ignore a
-  // newly selected version.
-  const [releaseHistory, setReleaseHistory] = useState<{
-    readonly open: boolean;
-    readonly version: string | null;
-    readonly openCount: number;
-  }>({ open: false, version: null, openCount: 0 });
-
-  const openReleaseHistory = (version: string | null) => {
-    setReleaseHistory((prev) => ({ open: true, version, openCount: prev.openCount + 1 }));
-  };
 
   return (
-    <>
-      <Menu
-        onOpenChange={(open) => {
-          if (open && releaseEntries.length === 0) {
-            void loadHelpMenuReleaseEntries().then(setReleaseEntries);
-          }
-        }}
+    <Menu>
+      <SidebarIconButton
+        render={<MenuTrigger />}
+        icon={CircleQuestionIcon}
+        label={t("workspace:help")}
+        tooltip={t("workspace:help")}
+        {...(inRail
+          ? {
+              tooltipSide: "right" as const,
+              iconClassName: APP_RAIL_GLYPH_CLASS_NAME,
+              className: appRailButtonClassName(false),
+            }
+          : {})}
+      />
+      <ComposerPickerMenuPopup
+        align="end"
+        side={inRail ? "right" : "top"}
+        className="w-64 min-w-64"
       >
-        <SidebarIconButton
-          render={<MenuTrigger />}
-          icon={CircleQuestionIcon}
-          label={t("workspace:help")}
-          tooltip={t("workspace:help")}
-          {...(inRail
-            ? {
-                tooltipSide: "right" as const,
-                iconClassName: APP_RAIL_GLYPH_CLASS_NAME,
-                className: appRailButtonClassName(false),
-              }
-            : {})}
-        />
-        <ComposerPickerMenuPopup
-          align="end"
-          side={inRail ? "right" : "top"}
-          className="w-64 min-w-64"
-        >
-          <MenuGroup>
-            <div className="px-2 py-1 sm:text-ui leading-snug font-medium text-muted-foreground">
-              {t("workspace:whatSNew")}
-            </div>
-            {releaseEntries.map((entry) => (
-              <MenuItem
-                key={entry.version}
-                className={SIDEBAR_CONTEXT_MENU_ITEM_CLASS_NAME}
-                onClick={() => openReleaseHistory(entry.version)}
-              >
-                <span className="min-w-0 flex-1 truncate">
-                  {entry.features[0]?.title ?? t("workspace:version", { value0: entry.version })}
-                </span>
-                <span className="shrink-0 text-muted-foreground tabular-nums">{entry.date}</span>
-              </MenuItem>
-            ))}
-            <MenuItem
-              className={SIDEBAR_CONTEXT_MENU_ITEM_CLASS_NAME}
-              onClick={() => openReleaseHistory(null)}
-            >
-              <SidebarContextMenuIcon icon={GiftIcon} />
-              <span>{t("workspace:fullChangelog")}</span>
+        <MenuGroup>
+          {onCustomizeSidebar ? (
+            <MenuItem className={SIDEBAR_CONTEXT_MENU_ITEM_CLASS_NAME} onClick={onCustomizeSidebar}>
+              <SidebarContextMenuIcon icon={CustomizeIcon} />
+              <span>{t("workspace:customizeSidebar")}</span>
             </MenuItem>
-          </MenuGroup>
-          <MenuSeparator />
-          <MenuGroup>
-            {onCustomizeSidebar ? (
-              <MenuItem
-                className={SIDEBAR_CONTEXT_MENU_ITEM_CLASS_NAME}
-                onClick={onCustomizeSidebar}
-              >
-                <SidebarContextMenuIcon icon={CustomizeIcon} />
-                <span>{t("workspace:customizeSidebar")}</span>
-              </MenuItem>
-            ) : null}
-            <MenuItem className={SIDEBAR_CONTEXT_MENU_ITEM_CLASS_NAME} onClick={onOpenShortcuts}>
-              <SidebarContextMenuIcon icon={KeyboardIcon} />
-              <span>{t("common:advanced_keybindings")}</span>
-            </MenuItem>
-            <MenuItem className={SIDEBAR_CONTEXT_MENU_ITEM_CLASS_NAME} onClick={onOpenFeedback}>
-              <SidebarContextMenuIcon icon={FeedbackIcon} />
-              <span>{t("workspace:sendFeedback")}</span>
-            </MenuItem>
-            <MenuItem
-              className={SIDEBAR_CONTEXT_MENU_ITEM_CLASS_NAME}
-              onClick={() => openExternalLink(SYNARA_DOCS_URL)}
-            >
-              <SidebarContextMenuIcon icon={BookIcon} />
-              <span>{t("workspace:docs")}</span>
-            </MenuItem>
-          </MenuGroup>
-        </ComposerPickerMenuPopup>
-      </Menu>
-      {releaseHistory.open ? (
-        <Suspense fallback={null}>
-          <LazyReleaseHistoryDialog
-            key={releaseHistory.openCount}
-            open={releaseHistory.open}
-            onOpenChange={(open) => {
-              setReleaseHistory((prev) => ({ ...prev, open }));
-            }}
-            defaultExpandedVersion={releaseHistory.version}
-          />
-        </Suspense>
-      ) : null}
-    </>
+          ) : null}
+          <MenuItem className={SIDEBAR_CONTEXT_MENU_ITEM_CLASS_NAME} onClick={onOpenShortcuts}>
+            <SidebarContextMenuIcon icon={KeyboardIcon} />
+            <span>{t("common:advanced_keybindings")}</span>
+          </MenuItem>
+        </MenuGroup>
+      </ComposerPickerMenuPopup>
+    </Menu>
   );
 }
 
@@ -1840,7 +1745,6 @@ export default function Sidebar() {
   const [automationCreateOpen, setAutomationCreateOpen] = useState(false);
   // Match the dialog's previous panel-local lifetime when leaving Automations.
   if (!isOnAutomations && automationCreateOpen) setAutomationCreateOpen(false);
-  const openFeedbackDialog = useFeedbackDialogStore((state) => state.openDialog);
   const [searchPaletteMode, setSearchPaletteMode] = useState<SidebarSearchPaletteMode>("search");
   const projectAdditionLockRef = useRef(false);
   const [renameDialogThreadId, setRenameDialogThreadId] = useState<ThreadId | null>(null);
@@ -7775,12 +7679,6 @@ export default function Sidebar() {
         shortcutLabel: importThreadShortcutLabel,
       },
       {
-        id: "feedback",
-        label: t("workspace:feedbackSynara"),
-        description: t("workspace:sendFeedbackOrReportAnIssueToTheSynara"),
-        keywords: ["feedback", "bug", "issue", "problem", "report", "support", "synara"],
-      },
-      {
         id: "settings",
         label: t("workspace:toast_settings"),
         description: t("workspace:searchPalette_settingsDescription"),
@@ -8094,7 +7992,6 @@ export default function Sidebar() {
     !isOnCanvas;
   const sidebarHelpMenuProps = {
     onOpenShortcuts: () => void navigate({ to: "/settings", search: { section: "shortcuts" } }),
-    onOpenFeedback: () => openFeedbackDialog(),
     // The rail customizes from its "…" menu.
     onCustomizeSidebar: null,
   };
@@ -9467,7 +9364,6 @@ export default function Sidebar() {
               }),
             });
           }}
-          onOpenFeedback={() => openFeedbackDialog()}
           onOpenUsageSettings={() => {
             void navigate({
               to: "/settings",
@@ -9551,7 +9447,6 @@ function SidebarSearchPaletteController(props: {
   onAddProjectPath: (path: string, options?: { createIfMissing?: boolean }) => Promise<void>;
   homeDir: string | null;
   onOpenSettings: (section?: SettingsSectionId, options?: { target?: string }) => void;
-  onOpenFeedback: () => void;
   onOpenUsageSettings: () => void;
   onOpenProject: (projectId: string, host?: SidebarSearchHost, session?: WorkspaceSession) => void;
   providerInstances: readonly ProviderInstanceOption[];
@@ -9670,7 +9565,6 @@ function SidebarSearchPaletteController(props: {
       onAddProjectPath={props.onAddProjectPath}
       homeDir={props.homeDir}
       onOpenSettings={props.onOpenSettings}
-      onOpenFeedback={props.onOpenFeedback}
       onOpenUsageSettings={props.onOpenUsageSettings}
       onOpenProject={(id, host) => {
         if (!host) {

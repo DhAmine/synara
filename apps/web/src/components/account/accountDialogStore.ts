@@ -1,7 +1,7 @@
 // FILE: accountDialogStore.ts
 // Purpose: Owns the single global account sign-in / onboarding dialog state, so the
 // sidebar footer, the signed-out menu, and a finished sign-in can all drive one modal.
-// Layer: Web UI state (mirrors feedbackDialogStore).
+// Layer: Web UI state.
 
 import { create } from "zustand";
 

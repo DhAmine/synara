@@ -5,12 +5,10 @@
 
 import type { ProviderKind } from "@synara/contracts";
 import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import { useAppSettings } from "../appSettings";
-import { APP_VERSION } from "../branding";
 import { RouteInsetSurface } from "../components/RouteInsetSurface";
-import ReleaseHistoryDialog from "../components/ReleaseHistoryDialog";
 import { SidebarHeaderNavigationControls } from "../components/SidebarHeaderNavigationControls";
 import {
   CHAT_SURFACE_HEADER_HEIGHT_CLASS,
@@ -127,7 +125,6 @@ function SettingsRouteView() {
   const { settings, defaults, updateSettings, updateSettingsAndWait, resetSettings } =
     useAppSettings();
   const desktopTopBarTrafficLightGutterClassName = useDesktopTopBarTrafficLightGutterClassName();
-  const [releaseHistoryOpen, setReleaseHistoryOpen] = useState(false);
 
   const { changedSettingLabels, restoreDefaults, resetEpoch } = useSettingsRestoreDefaults({
     settings,
@@ -170,7 +167,7 @@ function SettingsRouteView() {
       case "privacy":
         return <PrivacySettingsView />;
       case "about":
-        return <AboutSettingsView onOpenReleaseHistory={() => setReleaseHistoryOpen(true)} />;
+        return <AboutSettingsView />;
       case "worktrees":
         return isController ? (
           <div className="mb-6">
@@ -348,14 +345,6 @@ function SettingsRouteView() {
             </div>
           </div>
         </div>
-        {/* Mounted at the route level (outside the scrollable panel) so the
-          dialog portal can overlay the entire settings view without being
-          clipped by the content wrapper's overflow. */}
-        <ReleaseHistoryDialog
-          open={releaseHistoryOpen}
-          onOpenChange={setReleaseHistoryOpen}
-          defaultExpandedVersion={APP_VERSION}
-        />
       </RouteInsetSurface>
     </div>
   );

@@ -47,7 +47,6 @@ describe("composerSlashCommands", () => {
     expect(filterComposerSlashCommands("auto").map((entry) => entry.command)).toEqual([
       "automation",
     ]);
-    expect(filterComposerSlashCommands("feed").map((entry) => entry.command)).toEqual(["feedback"]);
     expect(filterComposerSlashCommands("debug").map((entry) => entry.command)).toEqual(["debug"]);
   });
 
@@ -79,10 +78,6 @@ describe("composerSlashCommands", () => {
     expect(parseComposerSlashInvocation("/automation every 6h check the page")).toEqual({
       command: "automation",
       args: "every 6h check the page",
-    });
-    expect(parseComposerSlashInvocation("/feedback")).toEqual({
-      command: "feedback",
-      args: "",
     });
     expect(parseComposerSlashInvocation("/debug")).toEqual({
       command: "debug",
@@ -417,7 +412,6 @@ describe("composerSlashCommands", () => {
       "debug",
       "computer-use",
       "default",
-      "feedback",
       "automation",
     ]);
   });

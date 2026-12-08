@@ -445,12 +445,6 @@ export const GENERATED_SETTINGS_SEARCH_ROWS: readonly GeneratedSettingsSearchRow
     description: "settings:advanced_versionDescription",
   },
   {
-    target: "setting-release-history",
-    section: "about",
-    title: "common:advanced_releaseHistory",
-    description: "settings:advanced_releaseHistoryDescription",
-  },
-  {
     target: "setting-this-browser",
     section: "advanced",
     title: "settings:thisBrowser",

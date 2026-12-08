@@ -52,8 +52,7 @@ import { AppSnapWelcomeDialog } from "../components/AppSnapWelcomeDialog";
 import { BetaWelcomeDialog } from "../components/BetaWelcomeDialog";
 import { useOnboarding } from "../onboarding/useOnboarding";
 import { ProjectImportAnnouncementDialog } from "../projectImport/ProjectImportAnnouncementDialog";
-import { RemoteAnnouncementDialog } from "../remoteAnnouncements/RemoteAnnouncementDialog";
-import { ConnectionLaunchAnnouncements } from "../components/hosts/IosBetaAnnouncement";
+import { RemoteConnectionsAnnouncement } from "../components/hosts/RemoteConnectionsAnnouncement";
 import { useProjectImportDialogStore } from "../projectImport/projectImportDialogStore";
 import { FeatureTourDialog } from "../components/FeatureTourDialog";
 import { SafariAccessOnboarding } from "../components/SafariAccessOnboarding";
@@ -67,20 +66,8 @@ import {
 } from "../session-logic";
 import { GlobalAccountDialogs } from "../components/account/GlobalAccountDialogs";
 import { HostDiscoverabilityPrompt } from "../components/hosts/HostDiscoverabilityPrompt";
-const FeedbackDialog = lazy(() =>
-  import("../components/FeedbackDialog").then((module) => ({
-    default: module.FeedbackDialog,
-  })),
-);
 import { SETTINGS_TARGETS } from "../settingsNavigation";
 const ShortcutsDialog = lazy(() => import("../components/ShortcutsDialog"));
-const WhatsNewDialog = lazy(() => import("../components/WhatsNewDialog"));
-const WhatsNewPopoutCard = lazy(() =>
-  import("../whatsNew/WhatsNewPopoutCard").then((module) => ({
-    default: module.WhatsNewPopoutCard,
-  })),
-);
-import { useWhatsNew } from "../whatsNew/useWhatsNew";
 import { readSidebarUiState } from "../components/Sidebar.uiState";
 import { shouldRenderTerminalWorkspace } from "../components/ChatView.logic";
 import { terminalEventDispatcher } from "../components/terminal/terminalEventDispatcher";
@@ -90,8 +77,6 @@ import { useGitProgressToastPreview } from "../components/useGitProgressToastPre
 import { resolveAndPersistPreferredEditor } from "../editorPreferences";
 import { useFeatureFlags } from "../featureFlags";
 import { useFocusedChatContext } from "../focusedChatContext";
-import { useFeedbackDialogStore } from "../feedbackDialogStore";
-import type { FeedbackThreadContext } from "../feedback";
 import { invalidateAccountStatus } from "../lib/accountReactQuery";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import {
@@ -111,7 +96,6 @@ import {
 } from "../composerDraftStore";
 import { useStore, type AppState } from "../store";
 import { EMPTY_THREAD_IDS } from "../storeState";
-import { createThreadSelector } from "../storeSelectors";
 import { selectThreadTerminalState, useTerminalStateStore } from "../terminalStateStore";
 import { terminalActivityFromEvent } from "../terminalActivity";
 import { withWorkspaceKeybindings } from "../lib/hosts/workspaceKeybindings";
@@ -422,12 +406,10 @@ function RootRouteView() {
           <ProviderModelDiscoveryWarmer />
           <GlobalShortcutsDialog />
           <BrowserVaultDialog />
-          <GlobalFeedbackDialog />
           <GlobalAccountDialogs />
           {/* Mounted globally because the host it asks about registers itself
               at sign-in, wherever the user happens to be in the app. */}
           {!readWorkspaceFrame() && <HostDiscoverabilityPrompt />}
-          {!readWorkspaceFrame() && <GlobalWhatsNewSurface />}
           <TaskCompletionNotifications />
           {/* Subscribes only while the host serves the canvas (Synara Pro). */}
           <CanvasEventBridge />
@@ -446,8 +428,7 @@ function RootRouteView() {
               </SafariAccessOnboarding>
               <GlobalOnboardingDialog />
               <ProjectImportAnnouncementDialog />
-              <ConnectionLaunchAnnouncements />
-              <RemoteAnnouncementDialog />
+              <RemoteConnectionsAnnouncement />
             </>
           )}
           <GlobalProjectImportDialog />
@@ -963,44 +944,6 @@ function GlobalShortcutsDialog() {
   );
 }
 
-function GlobalFeedbackDialog() {
-  const { activeProject, focusedThreadId } = useFocusedChatContext();
-  const isOpen = useFeedbackDialogStore((state) => state.isOpen);
-  // The report describes the live thread, transcript counts included; only follow it while
-  // the dialog is open so a closed dialog does not re-render for every streamed token.
-  const activeThread = useStore(
-    useMemo(() => createThreadSelector(isOpen ? focusedThreadId : null), [focusedThreadId, isOpen]),
-  );
-  const requestedContext = useFeedbackDialogStore((state) => state.context);
-  const setOpen = useFeedbackDialogStore((state) => state.setOpen);
-  const context: FeedbackThreadContext = requestedContext ?? {
-    provider: activeThread?.modelSelection.provider ?? null,
-    model: activeThread?.modelSelection.model ?? null,
-    projectKind: activeProject?.kind ?? null,
-    environmentMode: activeThread?.envMode ?? null,
-    runtimeMode: activeThread?.runtimeMode ?? null,
-    interactionMode: activeThread?.interactionMode ?? null,
-    sessionStatus: activeThread?.session?.status ?? null,
-    latestTurnState: activeThread?.latestTurn?.state ?? null,
-    messageCount: activeThread?.messages.length ?? 0,
-    activityCount: activeThread?.activities.length ?? 0,
-    hasPendingApproval: activeThread?.hasPendingApprovals === true,
-    hasPendingUserInput: activeThread?.hasPendingUserInput === true,
-    hasThreadError: Boolean(activeThread?.error),
-  };
-
-  const [hasOpened, setHasOpened] = useState(false);
-  if (isOpen && !hasOpened) setHasOpened(true);
-
-  if (!hasOpened) return null;
-
-  return (
-    <Suspense fallback={null}>
-      <FeedbackDialog open={isOpen} context={context} onOpenChange={setOpen} />
-    </Suspense>
-  );
-}
-
 // The dialog pulls in the provider sign-in terminal (xterm and addons), so it stays out
 // of the eager router graph and only loads the first time the tour actually opens.
 const OnboardingDialog = lazy(() =>
@@ -1041,49 +984,6 @@ function GlobalProjectImportDialog() {
   return (
     <Suspense fallback={null}>
       <ProjectImportDialog />
-    </Suspense>
-  );
-}
-
-function GlobalWhatsNewSurface() {
-  // Single mount point per app session. The hook owns the "popout visible" and
-  // "dialog open" booleans and the seen-marker persistence; this component is
-  // just the plumbing that renders them together so they share one entry.
-  const {
-    currentEntry,
-    allEntries,
-    currentVersion,
-    isPopoutVisible,
-    isDialogOpen,
-    openDialog,
-    dismissPopout,
-    onDialogOpenChange,
-  } = useWhatsNew();
-
-  if (!currentEntry) {
-    // Silent-bootstrap or noop — nothing to render on either surface.
-    return null;
-  }
-
-  return (
-    <Suspense fallback={null}>
-      {isPopoutVisible && (
-        <WhatsNewPopoutCard
-          entry={currentEntry}
-          currentVersion={currentVersion}
-          onOpen={openDialog}
-          onDismiss={dismissPopout}
-        />
-      )}
-      {isDialogOpen ? (
-        <WhatsNewDialog
-          open={isDialogOpen}
-          onOpenChange={onDialogOpenChange}
-          currentEntry={currentEntry}
-          allEntries={allEntries}
-          currentVersion={currentVersion}
-        />
-      ) : null}
     </Suspense>
   );
 }

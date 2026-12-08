@@ -320,7 +320,6 @@ import { hasUnseenSnoozeReturn, resolveThreadProjectLabel } from "./Sidebar.logi
 import { SidebarHeaderNavigationControls } from "./SidebarHeaderNavigationControls";
 import { SynaraLogo } from "@synara/profile-ui/logo";
 import { EmptyChatBackdrop } from "./chat/EmptyChatBackdrop";
-import { SponsorLandingBanner } from "./SponsorLandingBanner";
 import { ThreadWorktreeHandoffDialog } from "./ThreadWorktreeHandoffDialog";
 
 import { ChatComposerFooter } from "./chat/ChatComposerFooter";
@@ -7283,14 +7282,6 @@ export default function ChatView({
                     stacked on top of the input) so starting a chat keeps the composer
                     where it lives for the rest of the conversation. */}
                 <div className="relative flex min-h-0 flex-1 items-center justify-center">
-                  {/* Pinned to the top so the heading stays optically centered; hidden on
-                      short panes where it would crowd the heading. */}
-                  <div
-                    data-empty-chat-backdrop-quiet=""
-                    className="absolute inset-x-0 top-4 flex justify-center px-6 [@media(max-height:620px)]:hidden"
-                  >
-                    <SponsorLandingBanner className="w-full max-w-[520px]" />
-                  </div>
                   <div
                     // The dithered backdrop keeps a clear zone behind the heading for contrast.
                     data-empty-chat-backdrop-quiet=""

@@ -43,7 +43,6 @@ import { useRightDockStore } from "../rightDockStore";
 import { registerSidechatCreator } from "../lib/sidechatCreatorRegistry";
 import { downloadUrlAsBlob } from "../lib/browserDownload";
 import { resolveExecutionResource } from "../lib/wsHttpUrl";
-import { useFeedbackDialogStore } from "../feedbackDialogStore";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { openChatCanvasPane } from "../components/canvas/canvasPane";
 import type { StandaloneSlashCommandResult } from "../components/chat/chatSendTypes";
@@ -134,7 +133,6 @@ export function useComposerSlashCommands(input: {
   const { t, formatLocale } = useTranslation();
 
   const [isSlashStatusDialogOpen, setIsSlashStatusDialogOpen] = useState(false);
-  const openGlobalFeedbackDialog = useFeedbackDialogStore((state) => state.openDialog);
   const {
     activeProject,
     activeThread,
@@ -871,33 +869,6 @@ export function useComposerSlashCommands(input: {
     });
   }, [canOfferExportCommand, threadId, t]);
 
-  const openFeedbackDialog = useCallback(() => {
-    openGlobalFeedbackDialog({
-      provider: selectedProvider,
-      model: selectedModelSelection.model,
-      projectKind: activeProject?.kind ?? null,
-      environmentMode,
-      runtimeMode,
-      interactionMode,
-      sessionStatus: activeThread?.session?.status ?? null,
-      latestTurnState: activeThread?.latestTurn?.state ?? null,
-      messageCount: activeThread?.messages.length ?? 0,
-      activityCount: activeThread?.activities.length ?? 0,
-      hasPendingApproval: activeThread?.hasPendingApprovals === true,
-      hasPendingUserInput: activeThread?.hasPendingUserInput === true,
-      hasThreadError: Boolean(activeThread?.error),
-    });
-  }, [
-    activeProject?.kind,
-    activeThread,
-    environmentMode,
-    interactionMode,
-    openGlobalFeedbackDialog,
-    runtimeMode,
-    selectedModelSelection.model,
-    selectedProvider,
-  ]);
-
   // `/design` without a brief: the design this chat last worked on, beside it.
   const openChatDesign = useCallback(() => {
     void openChatCanvasPane(threadId)
@@ -1041,11 +1012,6 @@ export function useComposerSlashCommands(input: {
         runExportSlashCommand();
         return true;
       }
-      if (slashInvocation.command === "feedback") {
-        editorActions.clearComposerSlashDraft();
-        openFeedbackDialog();
-        return true;
-      }
       if (slashInvocation.command === "review") {
         if (selectedProvider === "codex") {
           const normalizedArgs = slashInvocation.args.trim().toLowerCase();
@@ -1181,7 +1147,6 @@ export function useComposerSlashCommands(input: {
       openChatDesign,
       openDesignLibrary,
       openForkTargetPicker,
-      openFeedbackDialog,
       openReviewTargetPicker,
       persistThreadGoal,
       selectedProvider,
@@ -1326,16 +1291,6 @@ export function useComposerSlashCommands(input: {
         return;
       }
 
-      if (item.command === "feedback") {
-        const applied = clearSlashCommandFromComposer();
-        if (!wasPromptReplacementApplied(applied)) {
-          return;
-        }
-        editorActions.setComposerHighlightedItemId(null);
-        openFeedbackDialog();
-        return;
-      }
-
       if (item.command === "review") {
         if (selectedProvider === "codex") {
           const applied = clearSlashCommandFromComposer();
@@ -1409,7 +1364,6 @@ export function useComposerSlashCommands(input: {
       handleClearConversation,
       handleInteractionModeChange,
       openForkTargetPicker,
-      openFeedbackDialog,
       openReviewTargetPicker,
       selectedProvider,
       supportsTextNativeReviewCommand,

@@ -76,8 +76,6 @@ function commandMenuTitle(
       return t("chat:detail_status");
     case "subagents":
       return t("chat:subagents");
-    case "feedback":
-      return t("workspace:feedbackSynara");
     default:
       return humanizeProviderCommandName(item.command);
   }

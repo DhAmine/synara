@@ -131,10 +131,6 @@ describe("brand identity guard", () => {
     expect(
       findBrandIdentityViolations([
         { path: "CHANGELOG.md", contents: `## 0.7.0 - 2026-08-05\n\n${releaseAttribution}` },
-        {
-          path: "apps/web/src/whatsNew/entries.ts",
-          contents: inAppReleaseAttribution,
-        },
       ]),
     ).toEqual([]);
     expect(

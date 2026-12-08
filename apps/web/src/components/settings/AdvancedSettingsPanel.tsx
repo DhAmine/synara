@@ -125,9 +125,8 @@ export function AppTourSettingsRow() {
   );
 }
 
-/** Version and release history. Shown on the About page. */
-export function AboutSettingsSection(props: { onOpenReleaseHistory: () => void }) {
-  const { t } = useTranslation();
+/** The app version. Shown on the About page. */
+export function AboutSettingsSection() {
   return (
     <SettingsSection title="settings:advanced_about">
       <SettingsRow
@@ -138,16 +137,6 @@ export function AboutSettingsSection(props: { onOpenReleaseHistory: () => void }
           <code className="text-ui leading-snug font-medium text-muted-foreground">
             {APP_VERSION}
           </code>
-        }
-      />
-      <SettingsRow
-        id="setting-release-history"
-        title="common:advanced_releaseHistory"
-        description="settings:advanced_releaseHistoryDescription"
-        control={
-          <Button size="sm" variant="outline" onClick={props.onOpenReleaseHistory}>
-            {t("settings:advanced_viewReleaseHistory")}
-          </Button>
         }
       />
     </SettingsSection>

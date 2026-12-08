@@ -26,7 +26,7 @@ export const USAGE_ANALYTICS_VOCABULARY = {
     "ultracode",
   ],
   interactionMode: ["default", "plan", "debug"],
-  runtimeMode: ["approval-required", "auto", "full-access"],
+  runtimeMode: ["approval-required", "auto", "full-access", "auto-accept-edits"],
   origin: ["user", "automation", "agent"],
 } as const;
 const PROVIDERS = new Set<string>(USAGE_ANALYTICS_VOCABULARY.provider);

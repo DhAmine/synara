@@ -8,7 +8,7 @@ import type {
   ThreadId,
   RuntimeMode,
 } from "@synara/contracts";
-import { ChevronDownIcon, CircleDashedIcon, WorktreeIcon } from "~/lib/icons";
+import { ChevronDownIcon, CircleDashedIcon, PencilIcon, WorktreeIcon } from "~/lib/icons";
 import { HiOutlineHandRaised } from "react-icons/hi2";
 import { CentralIcon } from "~/lib/central-icons";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
@@ -19,7 +19,12 @@ import { readNativeApi } from "../nativeApi";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useProviderUsageSummary } from "../hooks/useProviderUsageSummary";
 import { resolveThreadEnvironmentPresentation } from "../lib/threadEnvironment";
-import { runtimeModePresentation, providerModelSupportsAutoRuntimeMode } from "../lib/runtimeMode";
+import {
+  isRuntimeModeMenuValue,
+  runtimeModePresentation,
+  providerModelSupportsAutoRuntimeMode,
+  providerSupportsAutoAcceptEditsRuntimeMode,
+} from "../lib/runtimeMode";
 import { useStore } from "../store";
 import {
   createAccountRateLimitThreadsSelector,
@@ -75,11 +80,14 @@ function RuntimeModeMenuItem({
   provider,
   icon,
   accent = false,
+  disabledReason,
 }: {
   mode: RuntimeMode;
   provider: ProviderKind | undefined;
   icon: ReactNode;
   accent?: boolean;
+  /** Shown in place of the description when the mode is unavailable. */
+  disabledReason?: string | undefined;
 }) {
   const { t } = useTranslation();
   const presentation = runtimeModePresentation(mode, provider, t);
@@ -88,6 +96,7 @@ function RuntimeModeMenuItem({
       value={mode}
       preserveChildLayout
       closeOnClick
+      disabled={disabledReason !== undefined}
       className={cn(
         "runtime-mode-menu-item data-checked:bg-[var(--color-background-button-secondary-hover)]",
         accent &&
@@ -104,7 +113,7 @@ function RuntimeModeMenuItem({
               accent ? "text-current" : "text-muted-foreground",
             )}
           >
-            {presentation.description}
+            {disabledReason ?? presentation.description}
           </span>
         </span>
       </span>
@@ -177,6 +186,8 @@ export function RuntimeUsageControls({
   const autoModeAvailable =
     provider !== undefined &&
     providerModelSupportsAutoRuntimeMode(provider, runtimeModel, providerStatus);
+  const autoAcceptEditsAvailable =
+    provider !== undefined && providerSupportsAutoAcceptEditsRuntimeMode(provider);
   const runtimePresentation = runtimeModePresentation(
     runtimeMode ?? "approval-required",
     provider,
@@ -216,6 +227,8 @@ export function RuntimeUsageControls({
                 <CentralIcon name="shield-access" className="size-3.5 shrink-0" />
               ) : runtimeMode === "auto" ? (
                 <CentralIcon name="shield-code" className="size-3.5 shrink-0" />
+              ) : runtimeMode === "auto-accept-edits" ? (
+                <PencilIcon className="size-3.5 shrink-0" />
               ) : (
                 <HiOutlineHandRaised className="size-3.5 shrink-0" />
               )}
@@ -241,9 +254,9 @@ export function RuntimeUsageControls({
               value={runtimeMode}
               onValueChange={(value) => {
                 if (
-                  !value ||
-                  (value !== "full-access" && value !== "auto" && value !== "approval-required") ||
+                  !isRuntimeModeMenuValue(value) ||
                   (value === "auto" && !autoModeAvailable) ||
+                  (value === "auto-accept-edits" && !autoAcceptEditsAvailable) ||
                   value === runtimeMode
                 ) {
                   return;
@@ -255,6 +268,14 @@ export function RuntimeUsageControls({
                 mode="approval-required"
                 provider={provider}
                 icon={<HiOutlineHandRaised className="size-4 shrink-0" />}
+              />
+              <RuntimeModeMenuItem
+                mode="auto-accept-edits"
+                provider={provider}
+                icon={<PencilIcon className="size-4 shrink-0" />}
+                disabledReason={
+                  autoAcceptEditsAvailable ? undefined : t("settings:runtimeAcceptEditsUnavailable")
+                }
               />
               {autoModeAvailable ? (
                 <RuntimeModeMenuItem

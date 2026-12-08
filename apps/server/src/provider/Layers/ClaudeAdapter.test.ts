@@ -1018,6 +1018,25 @@ describe("ClaudeAdapterLive", () => {
       expectedSkip: undefined,
     },
     {
+      label: "auto-accept-edits applies edits and still asks for other tools",
+      runtimeMode: "auto-accept-edits",
+      expectedMode: "acceptEdits",
+      expectedSkip: undefined,
+    },
+    {
+      label: "auto-accept-edits is not overridden by a configured permission mode",
+      runtimeMode: "auto-accept-edits",
+      providerOptions: { claudeAgent: { permissionMode: "bypassPermissions" } },
+      expectedMode: "acceptEdits",
+      expectedSkip: undefined,
+    },
+    {
+      label: "approval-required pins the default mode",
+      runtimeMode: "approval-required",
+      expectedMode: "default",
+      expectedSkip: undefined,
+    },
+    {
       label: "an explicit Claude permission mode wins over the runtime default",
       runtimeMode: "full-access",
       providerOptions: { claudeAgent: { permissionMode: "plan" } },

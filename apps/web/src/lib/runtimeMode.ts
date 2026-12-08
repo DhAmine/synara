@@ -7,10 +7,25 @@ import type {
 } from "@synara/contracts";
 import {
   normalizeRuntimeModeForProvider,
+  providerSupportsAutoAcceptEditsRuntimeMode,
   providerSupportsAutoRuntimeMode,
 } from "@synara/shared/runtimeMode";
 
-export { normalizeRuntimeModeForProvider, providerSupportsAutoRuntimeMode };
+export {
+  normalizeRuntimeModeForProvider,
+  providerSupportsAutoAcceptEditsRuntimeMode,
+  providerSupportsAutoRuntimeMode,
+};
+
+/** Narrows a menu radio value to a runtime mode the picker can offer. */
+export function isRuntimeModeMenuValue(value: unknown): value is RuntimeMode {
+  return (
+    value === "approval-required" ||
+    value === "auto-accept-edits" ||
+    value === "auto" ||
+    value === "full-access"
+  );
+}
 
 export function providerModelSupportsAutoRuntimeMode(
   provider: ProviderKind,
@@ -31,6 +46,10 @@ const RUNTIME_MODE_PRESENTATION_KEYS = {
     label: "settings:runtimeAskLabel",
     description: "settings:runtimeAsk",
   },
+  "auto-accept-edits": {
+    label: "settings:runtimeAcceptEditsLabel",
+    description: "settings:runtimeAcceptEdits",
+  },
   auto: {
     label: "settings:runtimeAutoLabel",
     description: "settings:runtimeAuto",
@@ -39,7 +58,7 @@ const RUNTIME_MODE_PRESENTATION_KEYS = {
     label: "settings:runtimeFullLabel",
     description: "settings:runtimeFull",
   },
-} as const;
+} as const satisfies Record<RuntimeMode, { label: string; description: string }>;
 
 /**
  * Where a mode maps onto a provider's own mechanism, say what that provider does. Claude and
@@ -51,11 +70,13 @@ const PROVIDER_RUNTIME_MODE_DESCRIPTION_KEYS: Partial<
 > = {
   claudeAgent: {
     "approval-required": "settings:runtimeClaudeAsk",
+    "auto-accept-edits": "settings:runtimeClaudeAcceptEdits",
     auto: "settings:runtimeClaudeAuto",
     "full-access": "settings:runtimeClaudeFull",
   },
   codex: {
     "approval-required": "settings:runtimeCodexAsk",
+    "auto-accept-edits": "settings:runtimeAcceptEdits",
     auto: "settings:runtimeCodexAuto",
     "full-access": "settings:runtimeCodexFull",
   },

@@ -18,6 +18,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ProjectCreateCommand,
+  RuntimeMode,
   THREAD_NOTES_MAX_CHARS,
   THREAD_GOAL_MAX_CHARS,
   ThreadMetaUpdatedPayload,
@@ -738,3 +739,12 @@ it.effect("preserves optional empty thread shell verification across versions", 
     }
   }),
 );
+
+it("decodes every persisted runtime mode with its original value", () => {
+  const decode = Schema.decodeUnknownSync(RuntimeMode);
+  for (const mode of ["approval-required", "auto", "full-access", "auto-accept-edits"]) {
+    assert.strictEqual(decode(mode), mode);
+  }
+  assert.throws(() => decode("acceptEdits"));
+  assert.throws(() => decode("supervised"));
+});

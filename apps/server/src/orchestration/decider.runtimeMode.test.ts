@@ -228,3 +228,44 @@ describe("decider Auto model compatibility", () => {
     expect("type" in event ? event.type : event[0]?.type).toBe("thread.meta-updated");
   });
 });
+
+describe("decider Auto-accept edits compatibility", () => {
+  it("allows Auto-accept edits on a Claude thread", async () => {
+    const event = await Effect.runPromise(
+      decideOrchestrationCommand({
+        command: {
+          type: "thread.runtime-mode.set",
+          commandId: CommandId.makeUnsafe("cmd-enable-accept-edits-claude"),
+          threadId: THREAD_ID,
+          runtimeMode: "auto-accept-edits",
+          createdAt: NOW,
+        },
+        readModel: makeReadModel(false),
+      }),
+    );
+    const events = Array.isArray(event) ? event : [event];
+    expect(events.some((entry) => entry.type === "thread.runtime-mode-set")).toBe(true);
+  });
+
+  it("rejects moving an Auto-accept edits thread to a provider without it", async () => {
+    const readModel = makeReadModel(true);
+    const thread = readModel.threads[0]!;
+    const acceptEditsReadModel: OrchestrationReadModel = {
+      ...readModel,
+      threads: [{ ...thread, runtimeMode: "auto-accept-edits" }],
+    };
+    await expect(
+      Effect.runPromise(
+        decideOrchestrationCommand({
+          command: {
+            type: "thread.meta.update",
+            commandId: CommandId.makeUnsafe("cmd-accept-edits-to-codex"),
+            threadId: THREAD_ID,
+            modelSelection: { provider: "codex", model: "gpt-5-codex" },
+          },
+          readModel: acceptEditsReadModel,
+        }),
+      ),
+    ).rejects.toThrow('Provider "codex" does not support Auto-accept edits.');
+  });
+});

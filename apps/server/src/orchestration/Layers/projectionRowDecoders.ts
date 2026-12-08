@@ -28,7 +28,12 @@ import {
 import { Effect, Schema } from "effect";
 import { PullRequestLinksJsonColumn } from "../../persistence/pullRequestLinksColumn.ts";
 
-const RUNTIME_MODES = new Set<string>(["approval-required", "auto", "full-access"]);
+const RUNTIME_MODES = new Set<string>([
+  "approval-required",
+  "auto",
+  "full-access",
+  "auto-accept-edits",
+]);
 const INTERACTION_MODES = new Set<string>(["default", "plan", "debug"]);
 const ENV_MODES = new Set<string>(["local", "worktree"]);
 const CREATION_SOURCES = new Set<string>([

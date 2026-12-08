@@ -84,7 +84,9 @@ export function resolveRequestedAcpSessionModeId(input: {
     return findAcpModeByAliases(modeState.availableModes, input.aliases.plan)?.id;
   }
 
-  if (input.runtimeMode === "approval-required") {
+  // Auto-accept edits is refused before ACP adapters start; should it arrive
+  // anyway, it must take the asking branch rather than the implement mode.
+  if (input.runtimeMode === "approval-required" || input.runtimeMode === "auto-accept-edits") {
     return (
       findAcpModeByAliases(modeState.availableModes, input.aliases.approval)?.id ??
       findAcpModeByAliases(modeState.availableModes, input.aliases.implement)?.id ??

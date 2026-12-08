@@ -376,7 +376,7 @@ export function shouldAllowSynaraComputerProviderTool(input: {
   return (
     input.computerControlEnabled &&
     input.activeTurn &&
-    input.runtimeMode === "approval-required" &&
+    (input.runtimeMode === "approval-required" || input.runtimeMode === "auto-accept-edits") &&
     input.interactionMode === "default" &&
     computerToolNameFromProviderPermission(input.permission) !== undefined
   );

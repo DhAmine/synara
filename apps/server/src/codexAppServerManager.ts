@@ -755,6 +755,9 @@ function mapCodexRuntimeMode(runtimeMode: RuntimeMode): {
 } {
   switch (runtimeMode) {
     case "approval-required":
+    // Codex has no edits-only mode (workspace-write also runs commands without
+    // asking). The server refuses it for Codex; if it ever arrives, ask.
+    case "auto-accept-edits":
       return {
         approvalPolicy: "untrusted",
         approvalsReviewer: "user",
@@ -874,6 +877,9 @@ function mapCodexRuntimeModeToTurnOverrides(runtimeMode: RuntimeMode): {
 } {
   switch (runtimeMode) {
     case "approval-required":
+    // Codex has no edits-only mode (workspace-write also runs commands without
+    // asking). The server refuses it for Codex; if it ever arrives, ask.
+    case "auto-accept-edits":
       return {
         approvalPolicy: "untrusted",
         approvalsReviewer: "user",

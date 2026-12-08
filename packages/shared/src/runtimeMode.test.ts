@@ -1,10 +1,28 @@
 import { describe, expect, it } from "vitest";
 
+import type { ProviderKind } from "@synara/contracts";
+
 import {
+  autoRuntimeModeSelectionIssue,
   normalizeRuntimeModeForProvider,
+  providerSupportsDelegatedRuntimeMode,
+  providerSupportsRuntimeMode,
   providerSupportsAutoRuntimeMode,
   runtimeModeEscalatesPrivilege,
 } from "./runtimeMode";
+
+const ALL_PROVIDERS: ReadonlyArray<ProviderKind> = [
+  "codex",
+  "claudeAgent",
+  "cursor",
+  "devin",
+  "antigravity",
+  "grok",
+  "droid",
+  "opencode",
+  "omp",
+  "pi",
+];
 
 describe("runtime mode compatibility", () => {
   it("limits Auto to providers with a native reviewer", () => {
@@ -26,5 +44,47 @@ describe("runtime mode compatibility", () => {
     expect(runtimeModeEscalatesPrivilege("approval-required", "auto")).toBe(true);
     expect(runtimeModeEscalatesPrivilege("auto", "full-access")).toBe(true);
     expect(runtimeModeEscalatesPrivilege("auto", "approval-required")).toBe(false);
+  });
+
+  it("offers Auto-accept edits only to Claude Code and falls back to Supervised elsewhere", () => {
+    for (const provider of ALL_PROVIDERS) {
+      const supported = provider === "claudeAgent";
+      expect(providerSupportsRuntimeMode(provider, "auto-accept-edits")).toBe(supported);
+      expect(normalizeRuntimeModeForProvider("auto-accept-edits", provider)).toBe(
+        supported ? "auto-accept-edits" : "approval-required",
+      );
+      // Supervised and Full access stay available everywhere.
+      expect(providerSupportsRuntimeMode(provider, "approval-required")).toBe(true);
+      expect(providerSupportsRuntimeMode(provider, "full-access")).toBe(true);
+    }
+    expect(providerSupportsDelegatedRuntimeMode("claudeAgent", "auto-accept-edits")).toBe(true);
+    expect(providerSupportsDelegatedRuntimeMode("codex", "auto-accept-edits")).toBe(false);
+    expect(providerSupportsDelegatedRuntimeMode("antigravity", "auto-accept-edits")).toBe(false);
+  });
+
+  it("rejects Auto-accept edits selections for providers without it", () => {
+    expect(
+      autoRuntimeModeSelectionIssue({
+        runtimeMode: "auto-accept-edits",
+        modelSelection: { provider: "claudeAgent", model: "claude-sonnet" },
+      }),
+    ).toBeNull();
+    expect(
+      autoRuntimeModeSelectionIssue({
+        runtimeMode: "auto-accept-edits",
+        modelSelection: { provider: "codex", model: "gpt" },
+      }),
+    ).toMatch(/Auto-accept edits/);
+  });
+
+  it("orders Auto-accept edits between Supervised and Full access, apart from Auto", () => {
+    expect(runtimeModeEscalatesPrivilege("approval-required", "auto-accept-edits")).toBe(true);
+    expect(runtimeModeEscalatesPrivilege("auto-accept-edits", "approval-required")).toBe(false);
+    expect(runtimeModeEscalatesPrivilege("auto-accept-edits", "auto-accept-edits")).toBe(false);
+    expect(runtimeModeEscalatesPrivilege("auto-accept-edits", "full-access")).toBe(true);
+    expect(runtimeModeEscalatesPrivilege("full-access", "auto-accept-edits")).toBe(false);
+    // Neither widening direction covers the other.
+    expect(runtimeModeEscalatesPrivilege("auto", "auto-accept-edits")).toBe(true);
+    expect(runtimeModeEscalatesPrivilege("auto-accept-edits", "auto")).toBe(true);
   });
 });

@@ -46,8 +46,9 @@ import {
   resolveProviderInstance,
 } from "@synara/shared/providerInstances";
 import {
-  providerSupportsAutoRuntimeMode,
+  providerSupportsRuntimeMode,
   unsupportedAutoRuntimeModeMessage,
+  unsupportedRuntimeModeMessage,
 } from "@synara/shared/runtimeMode";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -199,17 +200,21 @@ function validateAutoRuntimeMode(
   provider: ProviderSession["provider"],
   runtimeMode: ProviderSession["runtimeMode"],
 ) {
-  return runtimeMode !== "auto" ||
-    (Schema.is(ProviderKind)(provider) && providerSupportsAutoRuntimeMode(provider))
-    ? Effect.void
-    : Effect.fail(
-        new ProviderValidationError({
-          operation,
-          issue: Schema.is(ProviderKind)(provider)
-            ? unsupportedAutoRuntimeModeMessage(provider)
-            : `Provider '${provider}' does not support Auto mode.`,
-        }),
-      );
+  // Fail closed: a mode the provider cannot honour must never reach an adapter,
+  // where an unrecognised mode could fall through to a more permissive branch.
+  if (runtimeMode !== "auto" && runtimeMode !== "auto-accept-edits") return Effect.void;
+  if (Schema.is(ProviderKind)(provider) && providerSupportsRuntimeMode(provider, runtimeMode)) {
+    return Effect.void;
+  }
+  return Effect.fail(
+    new ProviderValidationError({
+      operation,
+      issue: Schema.is(ProviderKind)(provider)
+        ? (unsupportedRuntimeModeMessage(provider, runtimeMode) ??
+          unsupportedAutoRuntimeModeMessage(provider))
+        : `Provider '${provider}' does not support ${runtimeMode === "auto" ? "Auto" : "Auto-accept edits"} mode.`,
+    }),
+  );
 }
 
 export function summarizeProviderRuntimeQuarantineCause(cause: string): {

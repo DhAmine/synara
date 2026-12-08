@@ -2,7 +2,7 @@ import type { ExternalMcpCapability, RuntimeMode } from "@synara/contracts";
 
 import { GatewayToolError } from "../agentGateway/toolRuntime.ts";
 
-type ExternalMcpRuntimeMode = Exclude<RuntimeMode, "auto">;
+type ExternalMcpRuntimeMode = Exclude<RuntimeMode, "auto" | "auto-accept-edits">;
 
 export interface ExternalMcpRuntimePolicy {
   readonly environment: "local" | "worktree";
@@ -20,6 +20,12 @@ export function resolveExternalMcpRuntimePolicy(input: {
     throw new GatewayToolError(
       "capability_denied",
       "Auto execution is available only to Codex and Claude sessions.",
+    );
+  }
+  if (runtimeMode === "auto-accept-edits") {
+    throw new GatewayToolError(
+      "capability_denied",
+      "Auto-accept edits is available only to Claude sessions.",
     );
   }
   if (environment === "local" && !input.capabilities.has("runtime:local")) {

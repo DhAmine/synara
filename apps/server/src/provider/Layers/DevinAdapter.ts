@@ -41,7 +41,7 @@ import {
   resolveDevinModelVariant,
   trimOrNull,
 } from "@synara/shared/model";
-import { unsupportedAutoRuntimeModeMessage } from "@synara/shared/runtimeMode";
+import { unsupportedRuntimeModeMessage } from "@synara/shared/runtimeMode";
 import {
   Cause,
   DateTime,
@@ -803,11 +803,12 @@ export function resolveRequestedModeId(input: {
   return Effect.gen(function* () {
     const { modeState, runtimeMode, interactionMode } = input;
 
-    if (runtimeMode === "auto") {
+    const unsupportedModeIssue = unsupportedRuntimeModeMessage(PROVIDER, runtimeMode);
+    if (unsupportedModeIssue !== null) {
       return yield* new ProviderAdapterValidationError({
         provider: PROVIDER,
         operation: "resolveRequestedModeId",
-        issue: unsupportedAutoRuntimeModeMessage(PROVIDER),
+        issue: unsupportedModeIssue,
       });
     }
 

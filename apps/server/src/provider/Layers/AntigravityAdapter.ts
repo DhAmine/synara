@@ -29,7 +29,7 @@ import {
   TurnId,
   type UserInputQuestion,
 } from "@synara/contracts";
-import { unsupportedAutoRuntimeModeMessage } from "@synara/shared/runtimeMode";
+import { unsupportedRuntimeModeMessage } from "@synara/shared/runtimeMode";
 import {
   Cause,
   DateTime,
@@ -848,11 +848,12 @@ export function makeAntigravityAdapter(dependencies: AntigravityAdapterDependenc
               issue: `Expected provider '${PROVIDER}' but received '${input.provider}'.`,
             });
           }
-          if (input.runtimeMode === "auto") {
+          const unsupportedModeIssue = unsupportedRuntimeModeMessage(PROVIDER, input.runtimeMode);
+          if (unsupportedModeIssue !== null) {
             return yield* new ProviderAdapterValidationError({
               provider: PROVIDER,
               operation: "session/start",
-              issue: unsupportedAutoRuntimeModeMessage(PROVIDER),
+              issue: unsupportedModeIssue,
             });
           }
           yield* sessionTeardownGate.awaitPending(input.threadId);

@@ -8213,15 +8213,20 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
         // "Ask for approval" pins `default`: with the option omitted, Claude Code starts in
         // the settings' `permissions.defaultMode` (or `auto` where that is the default), so
         // a user/project setting could silently stop the prompts this mode promises.
+        // "Auto-accept edits" pins `acceptEdits` the same way: the SDK applies file
+        // edits inside the working directory and every other tool still reaches
+        // `canUseTool`, which asks the user because the mode is not full access.
         const permissionMode =
           input.runtimeMode === "auto"
             ? "auto"
-            : (toPermissionMode(providerOptions?.permissionMode) ??
-              (input.runtimeMode === "full-access"
-                ? "bypassPermissions"
-                : input.runtimeMode === "approval-required"
-                  ? "default"
-                  : undefined));
+            : input.runtimeMode === "auto-accept-edits"
+              ? "acceptEdits"
+              : (toPermissionMode(providerOptions?.permissionMode) ??
+                (input.runtimeMode === "full-access"
+                  ? "bypassPermissions"
+                  : input.runtimeMode === "approval-required"
+                    ? "default"
+                    : undefined));
         const settings = {
           // Pass an explicit window override when selected, and leave the
           // auto-compact switch and defaults to the native Claude profile.

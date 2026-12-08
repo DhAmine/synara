@@ -11,7 +11,10 @@ import { useCallback, useEffect, useRef } from "react";
 import { newCommandId } from "~/lib/utils";
 import { readNativeApi } from "~/nativeApi";
 import { useComposerDraftStore } from "../../composerDraftStore";
-import { providerSupportsAutoRuntimeMode } from "../../lib/runtimeMode";
+import {
+  providerSupportsAutoAcceptEditsRuntimeMode,
+  providerSupportsAutoRuntimeMode,
+} from "../../lib/runtimeMode";
 import { type Thread } from "../../types";
 import {
   accessModeModelSelectionToPersist,
@@ -179,6 +182,16 @@ export function useChatRuntimeModes({
   );
 
   useEffect(() => {
+    // Auto-accept edits has no discovery-dependent capability: the provider
+    // alone decides it, so an unsupported pick falls back to Supervised at once.
+    if (
+      activeThread &&
+      runtimeMode === "auto-accept-edits" &&
+      !providerSupportsAutoAcceptEditsRuntimeMode(selectedProvider)
+    ) {
+      void persistRuntimeModeChange("approval-required");
+      return;
+    }
     if (
       activeThread &&
       runtimeMode === "auto" &&

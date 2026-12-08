@@ -479,7 +479,19 @@ export const ProviderStartOptions = Schema.Struct({
 });
 export type ProviderStartOptions = typeof ProviderStartOptions.Type;
 
-export const RuntimeMode = Schema.Literals(["approval-required", "auto", "full-access"]);
+/**
+ * Thread access level. `approval-required` is Supervised (ask before edits and
+ * commands); `auto-accept-edits` applies file edits without asking and still asks
+ * for commands, network and other tools; `auto` lets the provider's reviewer
+ * decide; `full-access` never asks. Literals are append-only: persisted values
+ * must keep decoding with their original meaning.
+ */
+export const RuntimeMode = Schema.Literals([
+  "approval-required",
+  "auto",
+  "full-access",
+  "auto-accept-edits",
+]);
 export type RuntimeMode = typeof RuntimeMode.Type;
 export const DEFAULT_RUNTIME_MODE: RuntimeMode = "full-access";
 export const ProviderInteractionMode = Schema.Literals(["default", "plan", "debug"]);

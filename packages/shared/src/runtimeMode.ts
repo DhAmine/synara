@@ -1,14 +1,33 @@
 import type { ProviderKind, RuntimeMode } from "@synara/contracts";
 
 const AUTO_RUNTIME_MODE_PROVIDERS = new Set<ProviderKind>(["codex", "claudeAgent"]);
-const RUNTIME_MODE_PRIVILEGE = {
-  "approval-required": 0,
-  auto: 1,
-  "full-access": 2,
-} as const satisfies Record<RuntimeMode, number>;
+/**
+ * Providers with a native "apply file edits, ask for everything else" mode.
+ * Claude Code maps it to the SDK's `acceptEdits` permission mode. Codex has no
+ * equivalent: its workspace-write sandbox also runs commands without asking, so
+ * it is not listed and falls back to Supervised like every other provider.
+ */
+const AUTO_ACCEPT_EDITS_RUNTIME_MODE_PROVIDERS = new Set<ProviderKind>(["claudeAgent"]);
 
 export function providerSupportsAutoRuntimeMode(provider: ProviderKind): boolean {
   return AUTO_RUNTIME_MODE_PROVIDERS.has(provider);
+}
+
+export function providerSupportsAutoAcceptEditsRuntimeMode(provider: ProviderKind): boolean {
+  return AUTO_ACCEPT_EDITS_RUNTIME_MODE_PROVIDERS.has(provider);
+}
+
+/** Whether a provider can run a thread in this mode without widening access. */
+export function providerSupportsRuntimeMode(provider: ProviderKind, mode: RuntimeMode): boolean {
+  switch (mode) {
+    case "auto":
+      return providerSupportsAutoRuntimeMode(provider);
+    case "auto-accept-edits":
+      return providerSupportsAutoAcceptEditsRuntimeMode(provider);
+    case "approval-required":
+    case "full-access":
+      return true;
+  }
 }
 
 /** Whether the Agent Gateway supports this mode for a delegated target. */
@@ -17,16 +36,31 @@ export function providerSupportsDelegatedRuntimeMode(
   mode: RuntimeMode,
 ): boolean {
   if (provider === "antigravity") return mode === "full-access";
-  return mode !== "auto" || providerSupportsAutoRuntimeMode(provider);
+  return providerSupportsRuntimeMode(provider, mode);
 }
 
 export function unsupportedAutoRuntimeModeMessage(provider: ProviderKind): string {
   return `Provider "${provider}" does not support Auto runtime mode. Auto is available only for Codex and Claude Code.`;
 }
 
+export function unsupportedAutoAcceptEditsRuntimeModeMessage(provider: ProviderKind): string {
+  return `Provider "${provider}" does not support Auto-accept edits. It is available only for Claude Code.`;
+}
+
+/** Validation message for a mode the provider cannot run, or null when supported. */
+export function unsupportedRuntimeModeMessage(
+  provider: ProviderKind,
+  mode: RuntimeMode,
+): string | null {
+  if (providerSupportsRuntimeMode(provider, mode)) return null;
+  return mode === "auto-accept-edits"
+    ? unsupportedAutoAcceptEditsRuntimeModeMessage(provider)
+    : unsupportedAutoRuntimeModeMessage(provider);
+}
+
 /**
- * Human-readable reason an Auto-mode model selection is invalid, or null when
- * the selection may run in Auto. Shared by orchestration and automations so
+ * Human-readable reason an Auto or Auto-accept-edits model selection is
+ * invalid, or null when the selection may run in that mode. Shared by orchestration and automations so
  * both enforce the identical policy.
  */
 export function autoRuntimeModeSelectionIssue(input: {
@@ -37,6 +71,9 @@ export function autoRuntimeModeSelectionIssue(input: {
     readonly supportsAutoMode?: boolean | undefined;
   };
 }): string | null {
+  if (input.runtimeMode === "auto-accept-edits") {
+    return unsupportedRuntimeModeMessage(input.modelSelection.provider, input.runtimeMode);
+  }
   if (input.runtimeMode !== "auto") {
     return null;
   }
@@ -57,18 +94,25 @@ export function autoRuntimeModeSelectionIssue(input: {
   return null;
 }
 
+/**
+ * Modes form a partial order: Supervised < {Auto-accept edits, Auto} < Full
+ * access. Auto-accept edits and Auto widen access in different directions
+ * (unreviewed edits vs reviewed commands), so moving between them counts as an
+ * escalation either way.
+ */
 export function runtimeModeEscalatesPrivilege(
   callerRuntimeMode: RuntimeMode,
   targetRuntimeMode: RuntimeMode,
 ): boolean {
-  return RUNTIME_MODE_PRIVILEGE[targetRuntimeMode] > RUNTIME_MODE_PRIVILEGE[callerRuntimeMode];
+  if (targetRuntimeMode === callerRuntimeMode) return false;
+  if (callerRuntimeMode === "full-access") return false;
+  return targetRuntimeMode !== "approval-required";
 }
 
+/** Falls back to Supervised when the provider cannot run the requested mode. */
 export function normalizeRuntimeModeForProvider(
   runtimeMode: RuntimeMode,
   provider: ProviderKind,
 ): RuntimeMode {
-  return runtimeMode === "auto" && !providerSupportsAutoRuntimeMode(provider)
-    ? "approval-required"
-    : runtimeMode;
+  return providerSupportsRuntimeMode(provider, runtimeMode) ? runtimeMode : "approval-required";
 }

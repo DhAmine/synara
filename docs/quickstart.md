@@ -81,7 +81,8 @@ The agent's final message is a report, not proof that the work is correct.
 
 Commit the reviewed changes when they are ready.
 
-For GitHub repositories, push the branch, inspect the final change set, and open a PR.
+For GitHub repositories, push the branch, inspect the final change set, and open a PR. On GitLab,
+the same step opens a merge request.
 
 That is Synara's core workflow:
 

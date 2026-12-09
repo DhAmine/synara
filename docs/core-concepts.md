@@ -371,8 +371,10 @@ PR. A paused watch releases ownership; resuming it requires that no other chat o
 The server checks every minute and starts at most one fix turn for each failing commit,
 using the chat's permissions. It waits for active turns, background tasks, approvals,
 questions, and Plan mode. Switching to another PR requires a clean working tree; the fix
-request names the canonical GitHub PR and asks the agent to verify its commit before
-editing and restore the original checkout afterwards. A failure streak allows three
+request names the canonical GitHub PR (or GitLab merge request) and asks the agent to verify its
+commit before editing and restore the original checkout afterwards. On a GitLab merge request the
+watcher reads the head pipeline through `glab`, and the fix request tells the agent to use
+`glab mr checkout` and `glab ci status` with `-R <host>/<project>`. A failure streak allows three
 attempts. Green checks reset the attempt budget even after a rerun on the same commit.
 After a turn finishes, the watcher allows a minute for GitHub to report a pushed head.
 If the head still has not changed and CI is not green, or a request has no accepted durable
@@ -436,7 +438,8 @@ on a host named after GitLab (`gitlab.example.com`), or on any other host `glab 
 signed in to. A GitLab issue shows its title, description, labels, and an **Open in GitLab** link.
 Comments stay in GitLab, and pinning is available for GitHub items. If a repository is unavailable,
 the inbox warns about it and continues to show available items. Use `gh auth login` to configure the
-GitHub CLI. GitLab merge requests remain in GitLab.
+GitHub CLI. Code review does not list GitLab merge requests; a chat works with the merge request
+of its own branch, as described in [GitLab merge requests](#gitlab-merge-requests).
 
 ## Environments
 
@@ -623,9 +626,52 @@ linked PRs (every few minutes, faster for active chats) and stops once a PR is m
 a failed refresh keeps the last known state.
 
 The Environment panel's pull request section shows the current PR and lists the other linked
-PRs. **Link pull request…** links a PR by URL or number, and **Unlink from this chat** removes a
-link without closing or changing the PR on GitHub. An unlinked PR is not re-added automatically
-by branch discovery or command recognition.
+PRs. **Link pull request…** links a PR by URL or number, or a GitLab merge request by its URL,
+and **Unlink from this chat** removes a link without closing or changing the PR on GitHub or
+GitLab. An unlinked PR is not re-added automatically by branch discovery or command recognition.
+
+### GitLab merge requests
+
+When a chat's branch pushes to a GitLab project, Synara works with merge requests through the
+GitLab CLI (`glab`) and its saved login for that host, the same login Code review uses for GitLab
+issues. Synara stores no GitLab token. The remote counts as GitLab under the same rule as for
+issues.
+
+- **Create**: the git actions open a merge request instead of a pull request, or reuse the open
+  merge request for the branch. The quick button reads **Push & create MR**,
+  **Commit, push & MR**, or **View MR**.
+- **Status**: the Environment panel shows the merge request as `!N` with its title, state, draft
+  flag, and conflicts. The head pipeline's jobs are its checks, including the trigger jobs of
+  child and downstream pipelines. When the pipeline itself has failed or is still running but
+  every job Synara can read looks green, a **Pipeline** check carries the pipeline's status, so
+  the checks never look greener than the pipeline.
+- **Merge**: the panel's Merge action offers only the methods the project allows: a merge commit
+  (not when the project fast-forwards or always squashes), squash (not when squashing is set to
+  never), and rebase or fast-forward. Synara merges only when one of the checkout's configured
+  remotes points at that GitLab project. It reads the chat's own checkout, or the project's
+  checkout when no chat is named.
+- **Auto-fix CI** watches the merge request's pipeline as described above.
+- **Auto-merge** asks GitLab to merge when the pipeline succeeds. If GitLab refuses (HTTP 405,
+  406, or 422, for example when the merge request has no pipeline), Synara watches the merge
+  request itself and merges it once its checks pass, pinned to the head commit it checked. A merge
+  method the project does not allow is refused before anything is turned on.
+
+The Pull Requests pane stays GitHub-only: a merge request's details, diff, review comments, and
+stacks open on GitLab's web page.
+
+Known limitations:
+
+- In Synara's own Auto-merge mode, a project without CI never becomes ready, because Synara waits
+  for passing checks.
+- GitLab's native auto-merge may merge at once on a project that does not require a pipeline to
+  succeed.
+- A GitHub repository reached through GitHub Enterprise or an SSH host alias costs one
+  `git config` read per status check, plus a `glab auth status` check that is cached for five
+  minutes, because Synara must rule out GitLab first.
+- On a self-hosted GitLab whose web address has a port, a merge request matches the checkout only
+  through an HTTPS remote on that same host and port, because an SSH remote carries no web port.
+  Merge refuses such a merge request otherwise, and so do Auto-fix CI and Auto-merge unless the
+  host is named after GitLab.
 
 ## Hubs
 

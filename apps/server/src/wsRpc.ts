@@ -2429,6 +2429,8 @@ const makeWsRpcHandlersLayer = () =>
           pullRequestsEffect(pullRequests.detail(input), "Failed to load pull request"),
         [WS_METHODS.pullRequestsDiff]: (input) =>
           pullRequestsEffect(pullRequests.diff(input), "Failed to load pull request diff"),
+        [WS_METHODS.pullRequestsMergeCapabilities]: (input) =>
+          pullRequestsEffect(pullRequests.mergeCapabilities(input), "Failed to load merge options"),
         [WS_METHODS.pullRequestsAction]: (input) =>
           pullRequestsEffect(
             pullRequests.action(input).pipe(

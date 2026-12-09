@@ -120,7 +120,7 @@ export const makeChangeRequestHost = Effect.gen(function* () {
 
   const tempDir = process.env.TMPDIR ?? process.env.TEMP ?? process.env.TMP ?? "/tmp";
 
-  const resolveRepository = yield* makeChangeRequestRepositoryResolver({
+  const { resolveRepository, findGitLabRemote } = yield* makeChangeRequestRepositoryResolver({
     git,
     isAuthenticatedHost: (host) => gitlab.isAuthenticatedHost({ host }),
   });
@@ -173,6 +173,7 @@ export const makeChangeRequestHost = Effect.gen(function* () {
 
   const service: ChangeRequestHostShape = {
     resolveRepository,
+    findGitLabRemote,
 
     withRead: (repo, effect) => (repo.host === "github" ? github.withRead(effect) : effect),
 
@@ -202,6 +203,17 @@ export const makeChangeRequestHost = Effect.gen(function* () {
             ...(options?.background !== undefined ? { background: options.background } : {}),
           })
         : gitlabGet(repo, "get", reference).pipe(Effect.map(gitlabMergeRequestToSummary)),
+
+    assertCanCreate: (repo) =>
+      repo.host === "github"
+        ? Effect.void
+        : isFork(repo).pipe(
+            Effect.flatMap((fork) =>
+              fork
+                ? Effect.fail(gitlabError(repo, "create", FORK_MERGE_REQUESTS_UNSUPPORTED_DETAIL))
+                : Effect.void,
+            ),
+          ),
 
     create: (repo, input) => {
       if (repo.host === "github") {

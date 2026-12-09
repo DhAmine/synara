@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 
-import { Effect, FileSystem, Layer, Option, Path } from "effect";
+import { Effect, Layer, Option, Path, PlatformError } from "effect";
 import type {
   GitActionProgressEvent,
   GitActionProgressPhase,
@@ -32,6 +32,18 @@ import { buildGitTextGenerationCallInput } from "../textGenerationSelection.ts";
 import { ServerConfig } from "../../config.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { appendPullRequestAttribution } from "../gitAttribution.ts";
+import { resolveChangeRequestFromUrl } from "../../changeRequests/changeRequestUrl.ts";
+import {
+  normalizeRemoteName,
+  parseGitLabMergeRequestUrl,
+  pushRemoteCandidates,
+  readBranchRemoteConfig,
+} from "../../changeRequests/resolveChangeRequestRepository.ts";
+import {
+  ChangeRequestHost,
+  type ChangeRequestHostError,
+  type ChangeRequestRepository,
+} from "../../changeRequests/Services/ChangeRequestHost.ts";
 
 const MAX_PROGRESS_TEXT_LENGTH = 500;
 const OPEN_PR_LOOKUP_LIMIT = 10;
@@ -59,6 +71,7 @@ interface ResolvedPullRequest {
   additions: number | null;
   deletions: number | null;
   changedFiles: number | null;
+  host?: "github" | "gitlab";
 }
 
 interface PullRequestHeadRemoteInfo {
@@ -76,6 +89,33 @@ interface BranchHeadContext {
   headRepositoryNameWithOwner: string | null;
   headRepositoryOwnerLogin: string | null;
   isCrossRepository: boolean;
+  /**
+   * The remote `git push` uses for the branch, picked as the change-request resolver picks it:
+   * `branch.<b>.pushRemote`, `remote.pushDefault`, `branch.<b>.remote`, then `origin`.
+   */
+  pushRemoteName: string;
+  /**
+   * The branch name on the push remote: the upstream's name when the branch pushes where it
+   * tracks, else the local name (a triangular push publishes the local branch). GitLab looks
+   * merge requests up and creates them by this source branch.
+   */
+  pushHeadBranch: string;
+  /**
+   * `owner/repo` when that push remote is a github.com URL. Such branches are GitHub without
+   * asking the change-request resolver, which keeps GitHub status polls free of its extra
+   * `git config` read. Null sends the branch to the resolver.
+   */
+  githubRemoteNameWithOwner: string | null;
+}
+
+/** The most recently updated open candidate, else the most recently updated one. */
+function latestPullRequest(candidates: ReadonlyArray<PullRequestInfo>): PullRequestInfo | null {
+  const parsed = candidates.toSorted((a, b) => {
+    const left = a.updatedAt ? Date.parse(a.updatedAt) : 0;
+    const right = b.updatedAt ? Date.parse(b.updatedAt) : 0;
+    return right - left;
+  });
+  return parsed.find((pr) => pr.state === "open") ?? parsed[0] ?? null;
 }
 
 interface GitTextGenerationParams {
@@ -590,6 +630,7 @@ function toResolvedPullRequest(pr: {
   additions?: number | null;
   deletions?: number | null;
   changedFiles?: number | null;
+  host?: "github" | "gitlab";
 }): ResolvedPullRequest {
   return {
     number: pr.number,
@@ -603,6 +644,8 @@ function toResolvedPullRequest(pr: {
     additions: pr.additions ?? null,
     deletions: pr.deletions ?? null,
     changedFiles: pr.changedFiles ?? null,
+    // Set only for GitLab, so GitHub results keep exactly today's keys.
+    ...(pr.host ? { host: pr.host } : {}),
   };
 }
 
@@ -692,6 +735,7 @@ function inferPullRequestHeadRemoteInfoFromSelector(
 export const makeGitManager = Effect.gen(function* () {
   const gitCore = yield* GitCore;
   const gitHubCli = yield* GitHubCli;
+  const changeRequestHost = yield* ChangeRequestHost;
   const textGeneration = yield* TextGeneration;
   const serverSettings = yield* ServerSettingsService;
 
@@ -813,11 +857,8 @@ export const makeGitManager = Effect.gen(function* () {
         }),
       ),
     );
-  const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { worktreesDir } = yield* ServerConfig;
-
-  const tempDir = process.env.TMPDIR ?? process.env.TEMP ?? process.env.TMP ?? "/tmp";
 
   const readConfigValueNullable = (cwd: string, key: string) =>
     gitCore.readConfigValue(cwd, key).pipe(Effect.catch(() => Effect.succeed(null)));
@@ -858,20 +899,37 @@ export const makeGitManager = Effect.gen(function* () {
     details: { branch: string; upstreamRef: string | null },
   ) =>
     Effect.gen(function* () {
-      const remoteName = yield* readConfigValueNullable(cwd, `branch.${details.branch}.remote`);
+      // The run that used to read `branch.<b>.remote` alone also reads the push remote
+      // settings, with the change-request resolver's own reader and order (last-wins keys).
+      const branchRemotes = yield* readBranchRemoteConfig(gitCore, {
+        operation: "GitManager.readBranchRemoteConfig",
+        cwd,
+        branch: details.branch,
+        includeUrls: false,
+      });
+      const remoteName = branchRemotes.remote;
+      const pushRemoteName = pushRemoteCandidates(branchRemotes)[0] ?? "origin";
       const headBranchFromUpstream = details.upstreamRef
         ? extractBranchFromRef(details.upstreamRef)
         : "";
       const headBranch =
         headBranchFromUpstream.length > 0 ? headBranchFromUpstream : details.branch;
 
-      const [remoteRepository, originRepository] = yield* Effect.all(
+      // The push remote's URL is read only when it is neither remote already read here.
+      const pushRemoteIsRead = pushRemoteName === remoteName || pushRemoteName === "origin";
+      const [remoteRepository, originRepository, separatePushRepository] = yield* Effect.all(
         [
           resolveRemoteRepositoryContext(cwd, remoteName),
           resolveRemoteRepositoryContext(cwd, "origin"),
+          resolveRemoteRepositoryContext(cwd, pushRemoteIsRead ? null : pushRemoteName),
         ],
         { concurrency: "unbounded" },
       );
+      const pushRepository = !pushRemoteIsRead
+        ? separatePushRepository
+        : pushRemoteName === remoteName
+          ? remoteRepository
+          : originRepository;
 
       const isCrossRepository =
         remoteRepository.repositoryNameWithOwner !== null &&
@@ -922,8 +980,56 @@ export const makeGitManager = Effect.gen(function* () {
         headRepositoryNameWithOwner: remoteRepository.repositoryNameWithOwner,
         headRepositoryOwnerLogin: remoteRepository.ownerLogin,
         isCrossRepository,
+        pushRemoteName,
+        pushHeadBranch:
+          pushRemoteName === (normalizeRemoteName(remoteName) ?? "origin")
+            ? headBranch
+            : details.branch,
+        githubRemoteNameWithOwner: pushRepository.repositoryNameWithOwner,
       } satisfies BranchHeadContext;
     });
+
+  /**
+   * Where the branch's change requests live, resolved once per operation. A github.com push
+   * remote is GitHub straight away (the resolver would pick the same remote and classify it
+   * GitHub); anything else asks the change-request resolver, which keeps every non-GitLab remote
+   * on the GitHub path with `gh` run in `cwd` as before.
+   */
+  const resolveChangeRequestRepository = (
+    cwd: string,
+    headContext: Pick<
+      BranchHeadContext,
+      "localBranch" | "pushRemoteName" | "githubRemoteNameWithOwner"
+    >,
+  ): Effect.Effect<ChangeRequestRepository> =>
+    headContext.githubRemoteNameWithOwner
+      ? Effect.succeed({
+          host: "github",
+          nameWithOwner: headContext.githubRemoteNameWithOwner,
+          cwd,
+          remoteName: headContext.pushRemoteName,
+        })
+      : changeRequestHost.resolveRepository({ cwd, branch: headContext.localBranch });
+
+  /** GitLab lists by source branch; only same-project merge requests come back. */
+  const findGitLabMergeRequest = (
+    repository: ChangeRequestRepository,
+    headBranch: string,
+    state: "open" | "any",
+  ) =>
+    (state === "open"
+      ? changeRequestHost.findOpenForBranch(repository, headBranch, { limit: OPEN_PR_LOOKUP_LIMIT })
+      : changeRequestHost.findLatestForBranch(repository, headBranch, {
+          limit: PR_LOOKUP_ALL_STATES_LIMIT,
+        })
+    ).pipe(
+      Effect.map((mergeRequests) => {
+        const candidates = mergeRequests
+          .map(toPullRequestInfo)
+          .filter((candidate) => candidate.headRefName === headBranch);
+        return latestPullRequest(candidates);
+      }),
+    );
 
   const findOpenPr = (
     cwd: string,
@@ -931,17 +1037,20 @@ export const makeGitManager = Effect.gen(function* () {
       BranchHeadContext,
       | "headSelectors"
       | "headBranch"
+      | "pushHeadBranch"
       | "remoteName"
       | "headRepositoryNameWithOwner"
       | "headRepositoryOwnerLogin"
       | "isCrossRepository"
     >,
+    repository: ChangeRequestRepository,
   ) =>
     Effect.gen(function* () {
+      if (repository.host === "gitlab") {
+        return yield* findGitLabMergeRequest(repository, headContext.pushHeadBranch, "open");
+      }
       for (const headSelector of headContext.headSelectors) {
-        const pullRequests = yield* gitHubCli.listOpenPullRequests({
-          cwd,
-          headSelector,
+        const pullRequests = yield* changeRequestHost.findOpenForBranch(repository, headSelector, {
           limit: OPEN_PR_LOOKUP_LIMIT,
         });
         const inferredHeadInfo = inferPullRequestHeadRemoteInfoFromSelector(
@@ -968,6 +1077,10 @@ export const makeGitManager = Effect.gen(function* () {
   const findLatestPr = (cwd: string, details: { branch: string; upstreamRef: string | null }) =>
     Effect.gen(function* () {
       const headContext = yield* resolveBranchHeadContext(cwd, details);
+      const repository = yield* resolveChangeRequestRepository(cwd, headContext);
+      if (repository.host === "gitlab") {
+        return yield* findGitLabMergeRequest(repository, headContext.pushHeadBranch, "any");
+      }
       const parsedByNumber = new Map<number, PullRequestInfo>();
 
       for (const headSelector of headContext.headSelectors) {
@@ -975,11 +1088,11 @@ export const makeGitManager = Effect.gen(function* () {
           headSelector,
           headContext,
         );
-        const pullRequests = yield* gitHubCli.listPullRequests({
-          cwd,
+        const pullRequests = yield* changeRequestHost.findLatestForBranch(
+          repository,
           headSelector,
-          limit: PR_LOOKUP_ALL_STATES_LIMIT,
-        });
+          { limit: PR_LOOKUP_ALL_STATES_LIMIT },
+        );
 
         for (const pullRequest of pullRequests) {
           const candidate = withInferredHeadRemoteInfo(
@@ -993,29 +1106,19 @@ export const makeGitManager = Effect.gen(function* () {
         }
       }
 
-      const parsed = Array.from(parsedByNumber.values()).toSorted((a, b) => {
-        const left = a.updatedAt ? Date.parse(a.updatedAt) : 0;
-        const right = b.updatedAt ? Date.parse(b.updatedAt) : 0;
-        return right - left;
-      });
-
-      const latestOpenPr = parsed.find((pr) => pr.state === "open");
-      if (latestOpenPr) {
-        return latestOpenPr;
-      }
-      return parsed[0] ?? null;
+      return latestPullRequest(Array.from(parsedByNumber.values()));
     });
 
   const resolveAlreadyExistingPullRequest = (
-    cwd: string,
     error: unknown,
     headContext: BranchHeadContext,
+    repository: ChangeRequestRepository,
   ) =>
     Effect.gen(function* () {
       const pullRequestUrl = extractPullRequestUrlFromError(error);
       if (pullRequestUrl) {
-        const pullRequest = yield* gitHubCli
-          .getPullRequest({ cwd, reference: pullRequestUrl })
+        const pullRequest = yield* changeRequestHost
+          .get(repository, pullRequestUrl)
           .pipe(Effect.catch(() => Effect.succeed(null)));
         if (pullRequest) {
           const candidate = toPullRequestInfo(pullRequest);
@@ -1027,7 +1130,7 @@ export const makeGitManager = Effect.gen(function* () {
 
       // `gh pr create` can race with an existing-PR probe. Treat GitHub's
       // create-time duplicate response as success when the PR can be found.
-      return yield* findOpenPr(cwd, headContext);
+      return yield* findOpenPr(repository.cwd, headContext, repository);
     });
 
   const resolveBaseBranch = (
@@ -1035,6 +1138,7 @@ export const makeGitManager = Effect.gen(function* () {
     branch: string,
     upstreamRef: string | null,
     headContext: Pick<BranchHeadContext, "isCrossRepository">,
+    repository: ChangeRequestRepository,
   ) =>
     Effect.gen(function* () {
       const configured = yield* gitCore.readConfigValue(cwd, `branch.${branch}.gh-merge-base`);
@@ -1047,8 +1151,8 @@ export const makeGitManager = Effect.gen(function* () {
         }
       }
 
-      const defaultFromGh = yield* gitHubCli
-        .getDefaultBranch({ cwd })
+      const defaultFromGh = yield* changeRequestHost
+        .getDefaultBranch(repository)
         .pipe(Effect.catch(() => Effect.succeed(null)));
       if (defaultFromGh) {
         return defaultFromGh;
@@ -1266,7 +1370,8 @@ export const makeGitManager = Effect.gen(function* () {
         upstreamRef: details.upstreamRef,
       });
 
-      const existing = yield* findOpenPr(cwd, headContext);
+      const repository = yield* resolveChangeRequestRepository(cwd, headContext);
+      const existing = yield* findOpenPr(cwd, headContext, repository);
       if (existing) {
         return {
           status: "opened_existing" as const,
@@ -1278,7 +1383,16 @@ export const makeGitManager = Effect.gen(function* () {
         };
       }
 
-      const baseBranch = yield* resolveBaseBranch(cwd, branch, details.upstreamRef, headContext);
+      // A GitLab fork cannot get a merge request here; say so before generating any text.
+      if (repository.host === "gitlab") yield* changeRequestHost.assertCanCreate(repository);
+
+      const baseBranch = yield* resolveBaseBranch(
+        cwd,
+        branch,
+        details.upstreamRef,
+        headContext,
+        repository,
+      );
       if (!headContext.isCrossRepository && baseBranch === headContext.headBranch) {
         return yield* gitManagerError(
           "runPrStep",
@@ -1322,33 +1436,61 @@ export const makeGitManager = Effect.gen(function* () {
       }
 
       const finalPrBody = attribution ? appendPullRequestAttribution(prBody) : prBody;
-      const bodyFile = path.join(tempDir, `synara-pr-body-${process.pid}-${randomUUID()}.md`);
-      yield* fileSystem
-        .writeFileString(bodyFile, finalPrBody)
-        .pipe(
-          Effect.mapError((cause) =>
-            gitManagerError("runPrStep", "Failed to write pull request body temp file.", cause),
-          ),
-        );
-      const existingAfterCreateConflict = yield* gitHubCli
-        .createPullRequest({
-          cwd,
-          baseBranch,
-          headSelector: headContext.preferredHeadSelector,
+      // The layer writes the body to a temp file for `gh` and always removes it.
+      const createdChangeRequest = yield* changeRequestHost
+        .create(repository, {
+          head:
+            repository.host === "gitlab"
+              ? headContext.pushHeadBranch
+              : headContext.preferredHeadSelector,
+          base: baseBranch,
           title: prTitle,
-          bodyFile,
+          body: finalPrBody,
           ...(prOptions?.draft !== undefined ? { draft: prOptions.draft } : {}),
         })
         .pipe(
-          Effect.as(null),
-          Effect.catch((error) => {
-            if (!isPullRequestAlreadyExistsError(error)) {
-              return Effect.fail(error);
-            }
-            return resolveAlreadyExistingPullRequest(cwd, error, headContext);
-          }),
-          Effect.ensuring(fileSystem.remove(bodyFile).pipe(Effect.catch(() => Effect.void))),
+          Effect.map((created) => ({ created, existing: null as PullRequestInfo | null })),
+          Effect.catch(
+            (
+              error,
+            ): Effect.Effect<
+              {
+                readonly created: GitHubPullRequestSummary | null;
+                readonly existing: PullRequestInfo | null;
+              },
+              GitManagerError | ChangeRequestHostError
+            > => {
+              if (error instanceof PlatformError.PlatformError) {
+                return Effect.fail(
+                  gitManagerError(
+                    "runPrStep",
+                    "Failed to write pull request body temp file.",
+                    error,
+                  ),
+                );
+              }
+              if (repository.host !== "github" || !isPullRequestAlreadyExistsError(error)) {
+                return Effect.fail(error);
+              }
+              return resolveAlreadyExistingPullRequest(error, headContext, repository).pipe(
+                Effect.map((existing) => ({ created: null, existing })),
+              );
+            },
+          ),
         );
+      const existingAfterCreateConflict = createdChangeRequest.existing;
+      if (createdChangeRequest.created) {
+        // GitLab returns the new merge request; GitHub (null) is looked up below as before.
+        const created = createdChangeRequest.created;
+        return {
+          status: "created" as const,
+          url: created.url,
+          number: created.number,
+          baseBranch: created.baseRefName,
+          headBranch: created.headRefName,
+          title: created.title,
+        };
+      }
       if (existingAfterCreateConflict) {
         return {
           status: "opened_existing" as const,
@@ -1360,7 +1502,7 @@ export const makeGitManager = Effect.gen(function* () {
         };
       }
 
-      const created = yield* findOpenPr(cwd, headContext);
+      const created = yield* findOpenPr(cwd, headContext, repository);
       if (!created) {
         return {
           status: "created" as const,
@@ -1516,8 +1658,29 @@ export const makeGitManager = Effect.gen(function* () {
     };
   });
 
+  /** A GitLab merge request URL's repository, or null for every other reference (GitHub). */
+  const gitLabRepositoryForReference = (cwd: string, reference: string) =>
+    parseGitLabMergeRequestUrl(reference)
+      ? resolveChangeRequestFromUrl({
+          url: reference,
+          cwd,
+          findGitLabRemote: changeRequestHost.findGitLabRemote,
+        }).pipe(Effect.map((repository) => (repository?.host === "gitlab" ? repository : null)))
+      : Effect.succeed(null);
+
   const resolvePullRequest: GitManagerShape["resolvePullRequest"] = Effect.fnUntraced(
     function* (input, options) {
+      const gitlabRepository = yield* gitLabRepositoryForReference(input.cwd, input.reference);
+      if (gitlabRepository) {
+        const mergeRequest = yield* changeRequestHost.get(
+          gitlabRepository,
+          input.reference.trim(),
+          {
+            background: options?.background ?? false,
+          },
+        );
+        return { pullRequest: toResolvedPullRequest(mergeRequest) };
+      }
       const pullRequest = yield* gitHubCli
         .getPullRequest({
           cwd: input.cwd,
@@ -1533,13 +1696,29 @@ export const makeGitManager = Effect.gen(function* () {
   const pullRequestSnapshot: GitManagerShape["pullRequestSnapshot"] = Effect.fnUntraced(
     function* (input) {
       const reference = normalizePullRequestReference(input.reference);
+      const gitlabRepository = yield* gitLabRepositoryForReference(input.cwd, reference);
       // Summary + checks ride one `gh pr view` call: one process/API round trip per poll,
       // and no separate checks failure mode that could discard an otherwise-usable snapshot.
-      const { summary, checks } = yield* gitHubCli.getPullRequestWithChecks({
-        cwd: input.cwd,
+      const { summary, checks } = yield* changeRequestHost.getWithChecks(
+        gitlabRepository ?? {
+          host: "github",
+          nameWithOwner: null,
+          cwd: input.cwd,
+          remoteName: null,
+        },
         reference,
-      });
+      );
       const pullRequest = toResolvedPullRequest(summary);
+      if (gitlabRepository) {
+        // Review comments are a GitHub pane feature; a merge request snapshot carries checks only.
+        return {
+          pullRequest,
+          checks,
+          comments: [],
+          commentsTruncated: false,
+          commentsError: null,
+        };
+      }
 
       const repository = parsePullRequestRepositoryFromUrl(pullRequest.url);
       if (!repository) {

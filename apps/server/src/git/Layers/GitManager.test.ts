@@ -39,9 +39,24 @@ import { GitCoreLive } from "./GitCore.ts";
 import { GitCore } from "../Services/GitCore.ts";
 import { createGitHubCliWithFakeGh, type FakeGhScenario } from "../testing/fakeGitHubCli.ts";
 import { makeGitManager } from "./GitManager.ts";
+import { ChangeRequestHostLive } from "../../changeRequests/Layers/ChangeRequestHost.ts";
+import {
+  makeFakeGitLabCli,
+  makeTestMergeRequest,
+  unusedGitLabCli,
+} from "../../changeRequests/testing/testChangeRequestHost.ts";
+import { GitLabCli, type GitLabCliShape } from "../Services/GitLabCli.ts";
+import { GitLabCliError } from "../Errors.ts";
+import { pullRequestFromGitActionResult } from "../gitActionPullRequest.ts";
 import { ServerConfig } from "../../config.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { PULL_REQUEST_ATTRIBUTION_FOOTER } from "../gitAttribution.ts";
+
+/** GitHub-only tests: any merge request call fails the test; host probes answer "not GitLab". */
+const defaultTestGitLabCli: GitLabCliShape = {
+  ...unusedGitLabCli,
+  isAuthenticatedHost: () => Effect.succeed(false),
+};
 
 interface FakeGitTextGeneration {
   generateCommitMessage: (input: {
@@ -355,6 +370,7 @@ function handoffThread(
 function makeManager(input?: {
   ghScenario?: FakeGhScenario;
   github?: GitHubCliShape;
+  gitlab?: GitLabCliShape;
   textGeneration?: Partial<FakeGitTextGeneration>;
   settings?: Parameters<typeof ServerSettingsService.layerTest>[0];
   settingsLayer?: Layer.Layer<ServerSettingsService, ServerSettingsError>;
@@ -374,17 +390,50 @@ function makeManager(input?: {
     Layer.provideMerge(ServerConfigLayer),
   );
 
+  const gitHubLayer = Layer.succeed(GitHubCli, input?.github ?? gitHubCli);
+  // The real change-request layer over the same fake `gh`, so GitHub calls are the parity proof.
+  // Its own git reads are recorded to show which operations resolved a repository.
+  const changeRequestGitOperations: string[] = [];
+  const recordingGitCoreLayer = Layer.effect(
+    GitCore,
+    Effect.gen(function* () {
+      const core = yield* GitCore;
+      return {
+        ...core,
+        execute: (executeInput: Parameters<typeof core.execute>[0]) => {
+          changeRequestGitOperations.push(executeInput.operation);
+          return core.execute(executeInput);
+        },
+      };
+    }),
+  ).pipe(Layer.provide(gitCoreLayer));
+  const changeRequestLayer = ChangeRequestHostLive.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        gitHubLayer,
+        Layer.succeed(GitLabCli, input?.gitlab ?? defaultTestGitLabCli),
+        recordingGitCoreLayer,
+        NodeServices.layer,
+      ),
+    ),
+  );
+
   const managerLayer = Layer.mergeAll(
-    Layer.succeed(GitHubCli, input?.github ?? gitHubCli),
+    gitHubLayer,
     Layer.succeed(TextGeneration, textGeneration),
     input?.settingsLayer ?? ServerSettingsService.layerTest(input?.settings),
     gitCoreLayer,
   ).pipe(Layer.provideMerge(NodeServices.layer));
 
-  return makeGitManager.pipe(
-    Effect.provide(managerLayer),
-    Effect.map((manager) => ({ manager, ghCalls, createdPrBodies })),
-  );
+  return Effect.gen(function* () {
+    // Built in the test's scope: the layer's caches must outlive `makeGitManager` itself.
+    const changeRequestServices = yield* Layer.build(changeRequestLayer);
+    const manager = yield* makeGitManager.pipe(
+      Effect.provide(managerLayer),
+      Effect.provideServices(changeRequestServices),
+    );
+    return { manager, ghCalls, createdPrBodies, changeRequestGitOperations };
+  });
 }
 
 const GitManagerTestLayer = GitCoreLive.pipe(
@@ -2844,4 +2893,410 @@ it.layer(GitManagerTestLayer)("GitManager", (it) => {
       }),
     );
   });
+});
+
+const GITLAB_REMOTE_URL = "https://gitlab.com/group/app.git";
+
+/**
+ * A repository whose `origin` is a GitLab URL. Git rewrites that URL to a local bare remote
+ * (`insteadOf`), so pushes work offline while the change-request resolver sees GitLab.
+ */
+function initGitLabRepo(branch: string) {
+  return Effect.gen(function* () {
+    const repoDir = yield* makeTempDir("synara-git-manager-gitlab-");
+    yield* initRepo(repoDir);
+    const remoteDir = yield* createBareRemote();
+    yield* runGit(repoDir, ["config", `url.${remoteDir}.insteadOf`, GITLAB_REMOTE_URL]);
+    yield* runGit(repoDir, ["remote", "add", "origin", GITLAB_REMOTE_URL]);
+    yield* runGit(repoDir, ["push", "origin", "main"]);
+    yield* runGit(repoDir, ["checkout", "-b", branch]);
+    fs.writeFileSync(path.join(repoDir, "feature.txt"), "feature\n");
+    yield* runGit(repoDir, ["add", "feature.txt"]);
+    yield* runGit(repoDir, ["commit", "-m", "Feature commit"]);
+    yield* runGit(repoDir, ["push", "-u", "origin", branch]);
+    return repoDir;
+  });
+}
+
+const GITHUB_REMOTE_URL = "https://github.com/example-org/sample-repo.git";
+
+/**
+ * A repository with a GitLab remote and a GitHub remote (both backed by local bare repos), the
+ * `feature` branch pushed to both. `layout` picks which remote the branch tracks and how its push
+ * remote is set, so the push remote is GitLab in every layout.
+ */
+function initMixedRemoteRepo(layout: "tracks-gitlab" | "push-remote" | "push-default") {
+  return Effect.gen(function* () {
+    const repoDir = yield* makeTempDir("synara-git-manager-mixed-");
+    yield* initRepo(repoDir);
+    const gitlabRemote = yield* createBareRemote();
+    const githubRemote = yield* createBareRemote();
+    yield* runGit(repoDir, ["config", `url.${gitlabRemote}.insteadOf`, GITLAB_REMOTE_URL]);
+    yield* runGit(repoDir, ["config", `url.${githubRemote}.insteadOf`, GITHUB_REMOTE_URL]);
+    // push-default: GitHub `origin` plus a GitLab mirror; otherwise GitLab `origin` + GitHub `upstream`.
+    const gitlabName = layout === "push-default" ? "mirror" : "origin";
+    const githubName = layout === "push-default" ? "origin" : "upstream";
+    yield* runGit(repoDir, ["remote", "add", gitlabName, GITLAB_REMOTE_URL]);
+    yield* runGit(repoDir, ["remote", "add", githubName, GITHUB_REMOTE_URL]);
+    yield* runGit(repoDir, ["push", gitlabName, "main"]);
+    yield* runGit(repoDir, ["push", githubName, "main"]);
+    yield* runGit(repoDir, ["checkout", "-b", "feature"]);
+    fs.writeFileSync(path.join(repoDir, "feature.txt"), "feature\n");
+    yield* runGit(repoDir, ["add", "feature.txt"]);
+    yield* runGit(repoDir, ["commit", "-m", "Feature commit"]);
+    yield* runGit(repoDir, ["push", gitlabName, "feature"]);
+    yield* runGit(repoDir, ["push", githubName, "feature"]);
+    if (layout === "tracks-gitlab") {
+      yield* runGit(repoDir, ["branch", "--set-upstream-to", `${gitlabName}/feature`]);
+    } else {
+      // Tracks GitHub; pushes to GitLab.
+      yield* runGit(repoDir, ["branch", "--set-upstream-to", `${githubName}/feature`]);
+      yield* runGit(
+        repoDir,
+        layout === "push-remote"
+          ? ["config", "branch.feature.pushRemote", gitlabName]
+          : ["config", "remote.pushDefault", gitlabName],
+      );
+    }
+    return repoDir;
+  });
+}
+
+it.layer(GitManagerTestLayer)("GitManager change requests", (it) => {
+  it.effect("creates a GitLab merge request and links it with host gitlab", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* initGitLabRepo("feature");
+      const gitlab = makeFakeGitLabCli({
+        mergeRequests: [],
+        createdMergeRequest: makeTestMergeRequest({ iid: 7, sourceBranch: "feature" }),
+      });
+      const { manager, ghCalls } = yield* makeManager({ gitlab: gitlab.service });
+
+      const result = yield* runStackedAction(manager, {
+        cwd: repoDir,
+        action: "create_pr",
+        prTitle: "Add feature",
+        prBody: "Body",
+      });
+
+      expect(result.pr).toEqual({
+        status: "created",
+        url: "https://gitlab.com/group/app/-/merge_requests/7",
+        number: 7,
+        baseBranch: "main",
+        headBranch: "feature",
+        title: "Add feature",
+      });
+      expect(pullRequestFromGitActionResult(result)).toMatchObject({
+        number: 7,
+        host: "gitlab",
+      });
+      expect(ghCalls).toEqual([]);
+      const create = gitlab.calls.find(([name]) => name === "createMergeRequest");
+      expect(create?.[1]).toMatchObject({
+        host: "gitlab.com",
+        projectPath: "group/app",
+        sourceBranch: "feature",
+        targetBranch: "main",
+        title: "Add feature",
+        description: expect.stringMatching(/^Body/),
+        draft: false,
+      });
+    }),
+  );
+
+  it.effect("opens an existing GitLab merge request instead of creating one", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* initGitLabRepo("feature");
+      const gitlab = makeFakeGitLabCli({
+        mergeRequests: [makeTestMergeRequest({ iid: 9, sourceBranch: "feature" })],
+      });
+      const { manager } = yield* makeManager({ gitlab: gitlab.service });
+
+      const result = yield* runStackedAction(manager, {
+        cwd: repoDir,
+        action: "create_pr",
+        prTitle: "Add feature",
+        prBody: "Body",
+      });
+
+      expect(result.pr.status).toBe("opened_existing");
+      expect(result.pr.number).toBe(9);
+      expect(gitlab.calls.some(([name]) => name === "createMergeRequest")).toBe(false);
+    }),
+  );
+
+  it.effect("reports the GitLab merge request in status with host gitlab", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* initGitLabRepo("feature");
+      const gitlab = makeFakeGitLabCli({
+        mergeRequests: [
+          makeTestMergeRequest({
+            iid: 4,
+            url: "https://gitlab.com/group/app/-/merge_requests/4",
+            sourceBranch: "feature",
+          }),
+        ],
+      });
+      const { manager, ghCalls } = yield* makeManager({ gitlab: gitlab.service });
+
+      const status = yield* manager.status({ cwd: repoDir });
+
+      expect(status.pr).toMatchObject({
+        number: 4,
+        url: "https://gitlab.com/group/app/-/merge_requests/4",
+        headBranch: "feature",
+        state: "open",
+        host: "gitlab",
+      });
+      expect(ghCalls).toEqual([]);
+    }),
+  );
+
+  it.effect("shows no merge request when glab is missing, and GitHub repos are unaffected", () =>
+    Effect.gen(function* () {
+      const gitlabRepo = yield* initGitLabRepo("feature");
+      const githubRepo = yield* makeTempDir("synara-git-manager-");
+      yield* initRepo(githubRepo);
+      yield* runGit(githubRepo, ["checkout", "-b", "feature/status-open-pr"]);
+      const remoteDir = yield* createBareRemote();
+      yield* runGit(githubRepo, ["remote", "add", "origin", remoteDir]);
+      yield* runGit(githubRepo, ["push", "-u", "origin", "feature/status-open-pr"]);
+
+      const gitlab = makeFakeGitLabCli({
+        failWith: new GitLabCliError({
+          operation: "listMergeRequestsForBranch",
+          host: "gitlab.com",
+          detail: "GitLab CLI (`glab`) is required but not available on PATH.",
+          reason: "not-installed",
+        }),
+      });
+      const { manager } = yield* makeManager({
+        gitlab: gitlab.service,
+        ghScenario: {
+          prListSequence: [JSON.stringify([prEntry(13, "Existing PR", "feature/status-open-pr")])],
+        },
+      });
+
+      const gitlabStatus = yield* manager.status({ cwd: gitlabRepo });
+      expect(gitlabStatus.branch).toBe("feature");
+      expect(gitlabStatus.pr).toBeNull();
+
+      const githubStatus = yield* manager.status({ cwd: githubRepo });
+      expect(githubStatus.pr).toEqual(
+        expectedPrSummary(13, "Existing PR", "feature/status-open-pr", "open"),
+      );
+    }),
+  );
+
+  it.effect("resolves no change-request repository for github.com remotes", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("synara-git-manager-");
+      yield* initRepo(repoDir);
+      yield* runGit(repoDir, ["checkout", "-b", "feature/github-fast-path"]);
+      yield* runGit(repoDir, [
+        "remote",
+        "add",
+        "origin",
+        "https://github.com/example-org/sample-repo.git",
+      ]);
+      const { manager, ghCalls, changeRequestGitOperations } = yield* makeManager({
+        ghScenario: {
+          prListSequence: [JSON.stringify([prEntry(21, "Fast path", "feature/github-fast-path")])],
+        },
+      });
+
+      const status = yield* manager.status({ cwd: repoDir });
+
+      expect(status.pr).toEqual(
+        expectedPrSummary(21, "Fast path", "feature/github-fast-path", "open"),
+      );
+      expect(ghCalls.some((call) => call.startsWith("pr list "))).toBe(true);
+      expect(changeRequestGitOperations).toEqual([]);
+    }),
+  );
+
+  it.effect("refreshes a GitLab merge request link through the layer", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* initGitLabRepo("feature");
+      const gitlab = makeFakeGitLabCli({
+        mergeRequest: makeTestMergeRequest({ iid: 7, state: "merged" }),
+      });
+      const { manager, ghCalls } = yield* makeManager({ gitlab: gitlab.service });
+
+      const { pullRequest } = yield* resolvePullRequest(manager, {
+        cwd: repoDir,
+        reference: "https://gitlab.com/group/app/-/merge_requests/7",
+      });
+
+      expect(pullRequest).toMatchObject({ number: 7, state: "merged", host: "gitlab" });
+      expect(ghCalls).toEqual([]);
+    }),
+  );
+
+  it.effect("loads GitLab snapshots with pipeline checks and no review comments", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* initGitLabRepo("feature");
+      const gitlab = makeFakeGitLabCli({
+        mergeRequest: makeTestMergeRequest({
+          iid: 7,
+          headPipeline: {
+            status: "failed",
+            jobs: [{ name: "lint", status: "failure", url: null }],
+          },
+        }),
+      });
+      const { manager, ghCalls } = yield* makeManager({ gitlab: gitlab.service });
+
+      const snapshot = yield* manager.pullRequestSnapshot({
+        cwd: repoDir,
+        reference: "https://gitlab.com/group/app/-/merge_requests/7",
+      });
+
+      expect(snapshot.pullRequest).toMatchObject({ number: 7, host: "gitlab" });
+      expect(snapshot.checks).toEqual([{ name: "lint", status: "failure", url: null }]);
+      expect(snapshot.comments).toEqual([]);
+      expect(snapshot.commentsError).toBeNull();
+      expect(ghCalls).toEqual([]);
+    }),
+  );
+
+  for (const layout of ["tracks-gitlab", "push-remote", "push-default"] as const) {
+    it.effect(`uses the GitLab push remote for status and create (${layout})`, () =>
+      Effect.gen(function* () {
+        const repoDir = yield* initMixedRemoteRepo(layout);
+        const gitlab = makeFakeGitLabCli({
+          mergeRequests: [],
+          createdMergeRequest: makeTestMergeRequest({ iid: 7, sourceBranch: "feature" }),
+        });
+        const { manager, ghCalls, changeRequestGitOperations } = yield* makeManager({
+          gitlab: gitlab.service,
+        });
+
+        const status = yield* manager.status({ cwd: repoDir });
+        expect(status.pr).toBeNull();
+        expect(
+          gitlab.calls.find(([name]) => name === "listMergeRequestsForBranch")?.[1],
+        ).toMatchObject({ host: "gitlab.com", projectPath: "group/app", sourceBranch: "feature" });
+        // Positive control for the fast-path test: resolver reads are recorded.
+        expect(changeRequestGitOperations).toContain("ChangeRequestHost.resolveRepository.config");
+
+        const result = yield* runStackedAction(manager, {
+          cwd: repoDir,
+          action: "create_pr",
+          prTitle: "Add feature",
+          prBody: "Body",
+        });
+        expect(result.pr).toMatchObject({
+          status: "created",
+          url: "https://gitlab.com/group/app/-/merge_requests/7",
+        });
+        expect(gitlab.calls.find(([name]) => name === "createMergeRequest")?.[1]).toMatchObject({
+          host: "gitlab.com",
+          projectPath: "group/app",
+          sourceBranch: "feature",
+          targetBranch: "main",
+        });
+        expect(ghCalls).toEqual([]);
+      }),
+    );
+  }
+
+  it.effect("refuses a GitLab fork before generating the title and body", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* initGitLabRepo("feature");
+      const gitlab = makeFakeGitLabCli({ mergeRequests: [], settings: { isFork: true } });
+      let generated = 0;
+      const { manager, ghCalls } = yield* makeManager({
+        gitlab: gitlab.service,
+        textGeneration: {
+          generatePrContent: () =>
+            Effect.sync(() => {
+              generated++;
+              return { title: "Generated", body: "Generated" };
+            }),
+        },
+      });
+
+      const exit = yield* Effect.exit(
+        runStackedAction(manager, { cwd: repoDir, action: "create_pr" }),
+      );
+
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(JSON.stringify(exit)).toContain("Fork merge requests aren't supported yet.");
+      expect(generated).toBe(0);
+      expect(gitlab.calls.some(([name]) => name === "createMergeRequest")).toBe(false);
+      expect(ghCalls).toEqual([]);
+    }),
+  );
+
+  it.effect("picks the most recently updated GitLab merge request in any state", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* initGitLabRepo("feature");
+      const older = makeTestMergeRequest({
+        iid: 3,
+        url: "https://gitlab.com/group/app/-/merge_requests/3",
+        sourceBranch: "feature",
+        state: "closed",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      });
+      const newer = makeTestMergeRequest({
+        iid: 5,
+        url: "https://gitlab.com/group/app/-/merge_requests/5",
+        sourceBranch: "feature",
+        state: "merged",
+        updatedAt: "2026-12-05T00:00:00.000Z",
+      });
+      const gitlab = makeFakeGitLabCli({ mergeRequests: [older, newer] });
+      const { manager } = yield* makeManager({ gitlab: gitlab.service });
+
+      const status = yield* manager.status({ cwd: repoDir });
+
+      expect(status.pr).toMatchObject({ number: 5, state: "merged", host: "gitlab" });
+    }),
+  );
+
+  it.effect("reads repeated push settings last-wins, agreeing with the resolver", () =>
+    Effect.gen(function* () {
+      // GitHub `origin` + GitLab `mirror`. An included (earlier) config file says push to
+      // `origin`; the repository's own later value overrides it to `mirror`, as a local
+      // setting overrides a global one.
+      const repoDir = yield* initMixedRemoteRepo("push-default");
+      yield* runGit(repoDir, ["config", "--unset", "remote.pushDefault"]);
+      const earlier = path.join(repoDir, ".git", "earlier.config");
+      fs.writeFileSync(earlier, "[remote]\n\tpushDefault = origin\n");
+      yield* runGit(repoDir, ["config", "include.path", earlier]);
+      yield* runGit(repoDir, ["config", "remote.pushDefault", "mirror"]);
+      const pushDefaults = yield* runGit(repoDir, ["config", "--get-all", "remote.pushDefault"]);
+      expect(pushDefaults.stdout.trim().split("\n")).toEqual(["origin", "mirror"]);
+
+      const gitlab = makeFakeGitLabCli({ mergeRequests: [] });
+      const { manager, ghCalls } = yield* makeManager({ gitlab: gitlab.service });
+      yield* manager.status({ cwd: repoDir });
+
+      expect(
+        gitlab.calls.find(([name]) => name === "listMergeRequestsForBranch")?.[1],
+      ).toMatchObject({ host: "gitlab.com", projectPath: "group/app" });
+      expect(ghCalls).toEqual([]);
+    }),
+  );
+
+  it.effect("reads a repeated remote URL last-wins, agreeing with the resolver", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* initGitLabRepo("feature");
+      // `origin` gains an earlier GitHub URL; the GitLab URL stays the last value.
+      yield* runGit(repoDir, ["config", "--unset-all", "remote.origin.url"]);
+      yield* runGit(repoDir, ["config", "--add", "remote.origin.url", GITHUB_REMOTE_URL]);
+      yield* runGit(repoDir, ["config", "--add", "remote.origin.url", GITLAB_REMOTE_URL]);
+
+      const gitlab = makeFakeGitLabCli({ mergeRequests: [] });
+      const { manager, ghCalls } = yield* makeManager({ gitlab: gitlab.service });
+      yield* manager.status({ cwd: repoDir });
+
+      expect(
+        gitlab.calls.find(([name]) => name === "listMergeRequestsForBranch")?.[1],
+      ).toMatchObject({ host: "gitlab.com", projectPath: "group/app" });
+      expect(ghCalls).toEqual([]);
+    }),
+  );
 });

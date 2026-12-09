@@ -1,6 +1,11 @@
 import { ThreadId, type PullRequestAutoMergeState } from "@synara/contracts";
 import { describe, expect, it } from "vitest";
 
+import {
+  GITLAB_HEAD_MOVED_DETAIL,
+  gitlabMergeRequestToReadiness,
+} from "../changeRequests/gitlabMapping.ts";
+import { makeTestMergeRequest } from "../changeRequests/testing/testChangeRequestHost.ts";
 import type { GitHubPullRequestMergeReadiness } from "../git/Services/GitHubCli.ts";
 import {
   decidePullRequestAutoMerge,
@@ -105,6 +110,40 @@ describe("decidePullRequestAutoMerge", () => {
     );
     expect(pullRequestAutoMergePollDelayMs({ type: "wait", blocker: "github" })).toBe(300_000);
     expect(pullRequestAutoMergePollDelayMs({ type: "merge", headSha: sha })).toBe(0);
+  });
+
+  it("waits on a GitLab merge request whose pipeline is pending or not created yet", () => {
+    const gitlabState = { pullRequestUrl: "https://gitlab.com/group/app/-/merge_requests/7" };
+    const running = gitlabMergeRequestToReadiness(
+      makeTestMergeRequest({
+        detailedMergeStatus: "ci_still_running",
+        headPipeline: {
+          status: "running",
+          jobs: [{ name: "test", status: "pending", url: null }],
+        },
+      }),
+    );
+    expect(decide(running, gitlabState)).toEqual({ type: "wait", blocker: "checks-pending" });
+    const noPipeline = gitlabMergeRequestToReadiness(makeTestMergeRequest({ headPipeline: null }));
+    expect(decide(noPipeline, gitlabState).type).toBe("wait");
+    const passed = gitlabMergeRequestToReadiness(makeTestMergeRequest({ sha: sha }));
+    expect(decide(passed, gitlabState)).toEqual({ type: "merge", headSha: sha });
+  });
+
+  it("watches a GitLab-native row like a GitHub-native one", () => {
+    expect(decide(ready({ autoMergeEnabled: true }), { mode: "gitlab" })).toEqual({
+      type: "wait",
+      blocker: "gitlab",
+    });
+    expect(decide(ready({ autoMergeEnabled: false }), { mode: "gitlab" })).toEqual({
+      type: "stop",
+      reason: "disabled-on-gitlab",
+    });
+    expect(pullRequestAutoMergePollDelayMs({ type: "wait", blocker: "gitlab" })).toBe(300_000);
+  });
+
+  it("keeps waiting when GitLab refuses a merge because the head moved", () => {
+    expect(isHeadMovedMergeError(GITLAB_HEAD_MOVED_DETAIL)).toBe(true);
   });
 
   it("recognizes a merge refused because the head moved", () => {

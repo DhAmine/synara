@@ -1,6 +1,7 @@
-import type { OrchestrationProject, PullRequestDetail } from "@synara/contracts";
-import { Effect, Layer, Scope } from "effect";
+import type { OrchestrationProject, PullRequestDetail, ThreadId } from "@synara/contracts";
+import { Effect, Layer, Option, Scope } from "effect";
 
+import { resolveThreadWorkspaceCwd } from "../../checkpointing/Utils";
 import { GitHubCli, type GitHubCliShape } from "../../git/Services/GitHubCli";
 import {
   GITHUB_ITEM_DETAIL_CACHE_TTL_MS,
@@ -18,6 +19,10 @@ import {
 import { makeKeyedSingleFlightCache } from "../KeyedSingleFlightCache";
 import { liveProjectFromShell, makeProjectRepositoryAccess } from "../projectRepositoryAccess";
 import { makePullRequestOperations } from "../pullRequestOperations";
+import {
+  ChangeRequestHost,
+  type ChangeRequestHostShape,
+} from "../../changeRequests/Services/ChangeRequestHost";
 import { PullRequestService, type PullRequestServiceShape } from "../Services/PullRequestService";
 
 const PULL_REQUEST_MERGE_CAPABILITIES_CACHE_MAX_ENTRIES = 64;
@@ -25,11 +30,17 @@ const PULL_REQUEST_DETAIL_CACHE_MAX_ENTRIES = 64;
 
 export interface PullRequestServiceDependencies {
   readonly github: GitHubCliShape;
+  readonly changeRequests: ChangeRequestHostShape;
   readonly pins: ProjectPullRequestPinsShape;
   /** Live (non-soft-deleted) projects; see `GitHubInboxServiceDependencies.listProjects`. */
   readonly listProjects: () => Effect.Effect<ReadonlyArray<OrchestrationProject>, unknown>;
   /** Repository inventory, read queue, and snapshot invalidation shared with the inbox. */
   readonly inbox: GitHubInboxSharedReads;
+  /** The thread's checkout when it belongs to the project; GitLab merge reads its remotes. */
+  readonly findThreadCwd?: (
+    threadId: ThreadId,
+    project: OrchestrationProject,
+  ) => Effect.Effect<string | null, unknown>;
 }
 
 export const makePullRequestService = (
@@ -80,12 +91,14 @@ export const makePullRequestService = (
 
     const operations = makePullRequestOperations({
       github: dependencies.github,
+      changeRequests: dependencies.changeRequests,
       pins: dependencies.pins,
       findProject: access.findProject,
       validateRepository: access.validateRepository,
       validateProjectRepository: access.validateProjectRepository,
       loadMergeCapabilities,
       withGitHubRead: dependencies.inbox.withGitHubRead,
+      ...(dependencies.findThreadCwd ? { findThreadCwd: dependencies.findThreadCwd } : {}),
       cacheDetail: (input, load) => {
         const key = `${githubItemCacheKey(input.repository, input.number)}\u0000${input.projectId}`;
         return (input.forceRefresh ? detailCache.invalidate(key) : Effect.void).pipe(
@@ -102,17 +115,27 @@ export const PullRequestServiceLive = Layer.effect(
   PullRequestService,
   Effect.gen(function* () {
     const github = yield* GitHubCli;
+    const changeRequests = yield* ChangeRequestHost;
     const pins = yield* ProjectPullRequestPins;
     const projection = yield* ProjectionSnapshotQuery;
     const inbox = yield* GitHubInboxService;
     return yield* makePullRequestService({
       github,
+      changeRequests,
       pins,
       listProjects: () =>
         projection
           .getShellSnapshot()
           .pipe(Effect.map((snapshot) => snapshot.projects.map(liveProjectFromShell))),
       inbox,
+      findThreadCwd: (threadId, project) =>
+        projection.getThreadShellById(threadId).pipe(
+          Effect.map((found) => {
+            const thread = Option.getOrUndefined(found);
+            if (!thread || thread.projectId !== project.id) return null;
+            return resolveThreadWorkspaceCwd({ thread, projects: [project] }) ?? null;
+          }),
+        ),
     });
   }),
 );

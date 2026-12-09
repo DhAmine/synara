@@ -71,6 +71,7 @@ export function gitlabMergeRequestToSummary(
     isDraft: mergeRequest.draft,
     mergeability: gitlabMergeability(mergeRequest),
     isCrossRepository: mergeRequest.isCrossProject,
+    ...(mergeRequest.updatedAt ? { updatedAt: mergeRequest.updatedAt } : {}),
     host: "gitlab",
   };
 }

@@ -16,6 +16,7 @@ import { makeGitHubInboxService } from "../../githubInbox/Layers/GitHubInboxServ
 import type { ProjectPullRequestPinsShape } from "../../persistence/Services/ProjectPullRequestPins";
 import type { PullRequestServiceShape } from "../Services/PullRequestService";
 import { makePullRequestService } from "./PullRequestService";
+import { makeTestChangeRequestHost } from "../../changeRequests/testing/testChangeRequestHost";
 
 const now = "2026-07-15T00:00:00.000Z";
 
@@ -102,8 +103,11 @@ function runServices<A, E>(
           },
           includeUpstreams: () => Effect.succeed(false),
         });
+        // The real change-request layer over the same fake `gh`.
+        const changeRequests = yield* makeTestChangeRequestHost({ github: input.github });
         const pullRequests = yield* makePullRequestService({
           github: input.github,
+          changeRequests,
           pins: input.pins ?? noPins,
           listProjects,
           inbox,

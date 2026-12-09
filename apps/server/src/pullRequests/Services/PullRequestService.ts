@@ -5,6 +5,8 @@ import type {
   PullRequestDetail,
   PullRequestDetailInput,
   PullRequestDiffResult,
+  PullRequestMergeCapabilities,
+  PullRequestMergeCapabilitiesInput,
   PullRequestSetPinnedInput,
   PullRequestSetPinnedResult,
 } from "@synara/contracts";
@@ -25,6 +27,10 @@ export interface PullRequestServiceShape {
   readonly setPinned: (
     input: PullRequestSetPinnedInput,
   ) => Effect.Effect<PullRequestSetPinnedResult, unknown>;
+  /** Merge capabilities alone; also serves the project's own GitLab project. */
+  readonly mergeCapabilities: (
+    input: PullRequestMergeCapabilitiesInput,
+  ) => Effect.Effect<PullRequestMergeCapabilities, unknown>;
 }
 
 export class PullRequestService extends ServiceMap.Service<

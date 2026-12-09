@@ -2,6 +2,8 @@ import { Effect, Layer } from "effect";
 
 import { GitCoreLive } from "./Layers/GitCore";
 import { GitHubCliLive } from "./Layers/GitHubCli";
+import { GitLabCliLive } from "./Layers/GitLabCli";
+import { ChangeRequestHostLive } from "../changeRequests/Layers/ChangeRequestHost";
 import { GitManagerLive } from "./Layers/GitManager";
 import { GitStatusBroadcasterLive } from "./Layers/GitStatusBroadcaster";
 import { ClaudeTextGenerationServiceLive } from "./Layers/ClaudeTextGeneration";
@@ -37,7 +39,16 @@ export const TextGenerationLayerLive = ProviderTextGenerationLive.pipe(
   Layer.provide(GitHubCliLive),
 );
 
+/**
+ * Pull requests on GitHub and merge requests on GitLab, chosen per branch push remote. One layer
+ * value, shared by GitManager and the server's other features, so its caches stay singletons.
+ */
+export const ChangeRequestHostLayerLive = ChangeRequestHostLive.pipe(
+  Layer.provide(Layer.mergeAll(GitCoreLive, GitHubCliLive, GitLabCliLive)),
+);
+
 export const GitManagerLayerLive = GitManagerLive.pipe(
+  Layer.provide(ChangeRequestHostLayerLive),
   Layer.provideMerge(GitCoreLive),
   Layer.provideMerge(GitHubCliLive),
   Layer.provideMerge(TextGenerationLayerLive),

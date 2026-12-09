@@ -208,6 +208,15 @@ export const PullRequestDetailInput = Schema.Struct({
 });
 export type PullRequestDetailInput = typeof PullRequestDetailInput.Type;
 
+/** Merge capabilities alone: a GitLab project's pane has no `detail` read to carry them. */
+export const PullRequestMergeCapabilitiesInput = Schema.Struct({
+  projectId: ProjectId,
+  repository: TrimmedNonEmptyString,
+  /** The chat whose checkout should be read to match a GitLab project's remote. */
+  threadId: Schema.optional(ThreadId),
+});
+export type PullRequestMergeCapabilitiesInput = typeof PullRequestMergeCapabilitiesInput.Type;
+
 export const PullRequestDetail = Schema.Struct({
   projectId: ProjectId,
   projectTitle: TrimmedNonEmptyString,
@@ -270,7 +279,10 @@ export const PullRequestActionInput = Schema.Struct({
   number: PositiveInt,
   action: PullRequestAction,
   mergeMethod: Schema.optional(PullRequestMergeMethod),
-  /** The chat whose existing link should reflect a successful reopen. */
+  /**
+   * The chat whose existing link should reflect a successful reopen. A GitLab merge also reads
+   * this chat's checkout to match the project's remote.
+   */
   threadId: Schema.optional(ThreadId),
 });
 export type PullRequestActionInput = typeof PullRequestActionInput.Type;

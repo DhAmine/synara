@@ -71,6 +71,8 @@ export interface GitLabMergeRequest {
   readonly hasConflicts: boolean;
   readonly mergeWhenPipelineSucceeds: boolean;
   readonly headPipeline: GitLabHeadPipeline | null;
+  /** ISO time of the last update; absent when GitLab omits it. Orders "any state" lookups. */
+  readonly updatedAt?: string | null;
 }
 
 export interface GitLabProjectMergeSettings {

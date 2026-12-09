@@ -7,7 +7,7 @@
 
 import type { PullRequestAutoMergeState } from "@synara/contracts";
 
-import type { GitHubPullRequestMergeReadiness } from "../git/Services/GitHubCli.ts";
+import type { ChangeRequestMergeReadiness } from "../changeRequests/Services/ChangeRequestHost.ts";
 
 /** Why an enabled Auto-merge is still waiting. */
 export type PullRequestAutoMergeBlocker =
@@ -19,13 +19,15 @@ export type PullRequestAutoMergeBlocker =
   | "checks-pending"
   | "blocked"
   | "unknown"
-  | "github";
+  | "github"
+  | "gitlab";
 
 export type PullRequestAutoMergeStopReason =
   | "merged"
   | "closed"
   | "thread-unavailable"
-  | "disabled-on-github";
+  | "disabled-on-github"
+  | "disabled-on-gitlab";
 
 export type PullRequestAutoMergeDecision =
   | { readonly type: "wait"; readonly blocker: PullRequestAutoMergeBlocker }
@@ -38,8 +40,8 @@ const BLOCKED_MERGE_STATES = new Set(["BLOCKED", "BEHIND", "UNKNOWN"]);
 export function decidePullRequestAutoMerge(input: {
   readonly state: PullRequestAutoMergeState;
   readonly thread: { readonly archivedAt?: string | null | undefined } | null;
-  /** Null when GitHub could not be read this time. */
-  readonly pullRequest: GitHubPullRequestMergeReadiness | null;
+  /** Null when the host could not be read this time. */
+  readonly pullRequest: ChangeRequestMergeReadiness | null;
 }): PullRequestAutoMergeDecision {
   const { state, thread, pullRequest } = input;
   if (thread === null || thread.archivedAt != null) {
@@ -57,6 +59,12 @@ export function decidePullRequestAutoMerge(input: {
       ? { type: "wait", blocker: "github" }
       : { type: "stop", reason: "disabled-on-github" };
   }
+  if (state.mode === "gitlab") {
+    // GitLab merges it when the pipeline succeeds; same watch as a `github` row.
+    return pullRequest.autoMergeEnabled
+      ? { type: "wait", blocker: "gitlab" }
+      : { type: "stop", reason: "disabled-on-gitlab" };
+  }
 
   const blocker = pullRequestAutoMergeBlocker(pullRequest);
   if (blocker !== null) return { type: "wait", blocker };
@@ -67,7 +75,7 @@ export function decidePullRequestAutoMerge(input: {
 
 /** First reason the server must not merge the pull request yet, or null when it may. */
 export function pullRequestAutoMergeBlocker(
-  pullRequest: GitHubPullRequestMergeReadiness,
+  pullRequest: ChangeRequestMergeReadiness,
 ): PullRequestAutoMergeBlocker | null {
   if (pullRequest.isDraft) return "draft";
   if (pullRequest.mergeability === "conflicting" || pullRequest.mergeStateStatus === "DIRTY") {
@@ -108,11 +116,12 @@ export function pullRequestAutoMergePollDelayMs(decision: PullRequestAutoMergeDe
     case "changes-requested":
     case "review-required":
     case "github":
+    case "gitlab":
       return 5 * 60_000;
   }
 }
 
-/** A merge GitHub refused only because the head moved since the readiness read. */
+/** A merge the host refused only because the head moved since the readiness read. */
 export function isHeadMovedMergeError(detail: string): boolean {
   return /head branch was modified|head commit|match-head-commit|is not the head/i.test(detail);
 }

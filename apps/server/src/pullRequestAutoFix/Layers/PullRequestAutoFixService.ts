@@ -26,7 +26,16 @@ import { ProviderService } from "../../provider/Services/ProviderService";
 import { isServerBetaFeatureEnabled } from "../../betaFeatureGate.ts";
 import { resolveThreadWorkspaceCwd } from "../../checkpointing/Utils.ts";
 import { GitCore } from "../../git/Services/GitCore.ts";
-import { GitHubCli } from "../../git/Services/GitHubCli.ts";
+import {
+  changeRequestLabel,
+  invalidChangeRequestUrlMessage,
+  normalizeGitLabMergeRequestUrl,
+  resolveChangeRequestFromUrl,
+} from "../../changeRequests/changeRequestUrl.ts";
+import {
+  ChangeRequestHost,
+  type ChangeRequestRepository,
+} from "../../changeRequests/Services/ChangeRequestHost.ts";
 import { OrchestrationEngineService } from "../../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { PullRequestAutoFixRepository } from "../../persistence/Services/PullRequestAutoFixRepository.ts";
@@ -56,10 +65,8 @@ const PAUSE_SUMMARIES: Record<PullRequestAutoFixPauseReason, string> = {
 const autoFixId = (threadId: ThreadId, label: string) =>
   `pull-request-auto-fix:${threadId}:${label}:${crypto.randomUUID()}`;
 
-const pullRequestLabel = (url: string) => {
-  const number = /\/pull\/(\d+)/.exec(url)?.[1];
-  return number ? `PR #${number}` : "the pull request";
-};
+/** "PR #12" on GitHub (unchanged), "MR !12" on GitLab. */
+const pullRequestLabel = changeRequestLabel;
 
 const fixCommandId = (state: PullRequestAutoFixState) =>
   CommandId.makeUnsafe(
@@ -81,7 +88,7 @@ const make = Effect.gen(function* () {
     provider.hasLiveRuntimeTasks?.({ threadId }) ?? Effect.succeed(false);
   const snapshotQuery = yield* ProjectionSnapshotQuery;
   const gitCore = yield* GitCore;
-  const gitHubCli = yield* GitHubCli;
+  const changeRequests = yield* ChangeRequestHost;
   const orchestrationEngine = yield* OrchestrationEngineService;
   const enabled = isServerBetaFeatureEnabled(PULL_REQUEST_AUTO_FIX_BETA_FEATURE);
 
@@ -100,6 +107,22 @@ const make = Effect.gen(function* () {
     return project ? (resolveThreadWorkspaceCwd({ thread, projects: [project] }) ?? null) : null;
   });
 
+  /**
+   * Where a watched URL's checks are read. GitHub URLs keep today's read (`gh` in the thread's
+   * checkout, by URL); a GitLab merge request URL maps to its project (null when it cannot).
+   */
+  const resolveWatchedRepository = (
+    url: string,
+    cwd: string,
+  ): Effect.Effect<ChangeRequestRepository | null> =>
+    normalizeGitHubPullRequestUrl(url)
+      ? Effect.succeed({ host: "github", nameWithOwner: null, cwd, remoteName: null })
+      : resolveChangeRequestFromUrl({
+          url,
+          cwd,
+          findGitLabRemote: changeRequests.findGitLabRemote,
+        }).pipe(Effect.map((repository) => (repository?.host === "gitlab" ? repository : null)));
+
   const get: PullRequestAutoFixServiceShape["get"] = (input) =>
     requireEnabled.pipe(
       Effect.andThen(repository.listByThread({ threadId: input.threadId })),
@@ -110,8 +133,10 @@ const make = Effect.gen(function* () {
   const set: PullRequestAutoFixServiceShape["set"] = (input) =>
     Effect.gen(function* () {
       yield* requireEnabled;
-      const requestedUrl = normalizeGitHubPullRequestUrl(input.pullRequestUrl);
-      if (!requestedUrl) return yield* fail("A valid GitHub pull request URL is required.");
+      const requestedUrl =
+        normalizeGitHubPullRequestUrl(input.pullRequestUrl) ??
+        normalizeGitLabMergeRequestUrl(input.pullRequestUrl);
+      if (!requestedUrl) return yield* fail(invalidChangeRequestUrlMessage(input.pullRequestUrl));
       if (!input.enabled) {
         return yield* mutations.withPermits(1)(
           Effect.gen(function* () {
@@ -151,16 +176,29 @@ const make = Effect.gen(function* () {
       if (!cwd) {
         return yield* fail("This thread has no workspace to fix the pull request in.");
       }
+      const changeRequestRepository = yield* resolveWatchedRepository(requestedUrl, cwd);
+      if (!changeRequestRepository) {
+        return yield* fail("This merge request is not on this thread's GitLab project.");
+      }
       // Confirms the PR exists and is open from the thread's own checkout before watching it.
-      const { summary } = yield* gitHubCli.getPullRequestWithChecks({
-        cwd,
-        reference: input.pullRequestUrl,
-      });
+      const { summary } = yield* changeRequests.getWithChecks(
+        changeRequestRepository,
+        input.pullRequestUrl,
+      );
       if ((summary.state ?? "open") !== "open") {
         return yield* fail("Only open pull requests can be auto-fixed.");
       }
-      const canonicalUrl = normalizeGitHubPullRequestUrl(summary.url);
-      if (!canonicalUrl) return yield* fail("GitHub returned an invalid pull request URL.");
+      const canonicalUrl =
+        changeRequestRepository.host === "gitlab"
+          ? normalizeGitLabMergeRequestUrl(summary.url)
+          : normalizeGitHubPullRequestUrl(summary.url);
+      if (!canonicalUrl) {
+        return yield* fail(
+          changeRequestRepository.host === "gitlab"
+            ? "GitLab returned an invalid merge request URL."
+            : "GitHub returned an invalid pull request URL.",
+        );
+      }
       return yield* mutations.withPermits(1)(
         Effect.gen(function* () {
           const previous = (yield* repository.listByThread({ threadId: input.threadId })).find(
@@ -267,6 +305,7 @@ const make = Effect.gen(function* () {
             returnHeadSha: input.returnHeadSha,
             headSha: decision.headSha,
             switchBranch: decision.switchBranch,
+            ...(normalizeGitLabMergeRequestUrl(state.pullRequestUrl) ? { host: "gitlab" } : {}),
           }),
           attachments: [],
         },
@@ -316,9 +355,16 @@ const make = Effect.gen(function* () {
     readonly cwd: string | null;
   }) {
     const { state, cwd } = input;
-    const observed = cwd
-      ? yield* gitHubCli.withRead(
-          gitHubCli.getPullRequestWithChecks({ cwd, reference: state.pullRequestUrl }),
+    const changeRequestRepository = cwd
+      ? yield* resolveWatchedRepository(state.pullRequestUrl, cwd)
+      : null;
+    if (cwd && !changeRequestRepository) {
+      return yield* fail("This merge request is not on this thread's GitLab project.");
+    }
+    const observed = changeRequestRepository
+      ? yield* changeRequests.withRead(
+          changeRequestRepository,
+          changeRequests.getWithChecks(changeRequestRepository, state.pullRequestUrl),
         )
       : null;
 

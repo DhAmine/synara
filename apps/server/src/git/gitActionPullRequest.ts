@@ -1,5 +1,5 @@
 // FILE: gitActionPullRequest.ts
-// Purpose: Convert successful GitHub actions to durable thread-link observations.
+// Purpose: Convert successful GitHub / GitLab actions to durable thread-link observations.
 // Layer: Server git helpers
 // Exports: pullRequestFromGitActionResult, refreshReopenedThreadPullRequest
 
@@ -16,6 +16,8 @@ import {
 } from "@synara/shared/threadPullRequestLinks";
 import { Effect } from "effect";
 
+import { parseGitLabMergeRequestUrl } from "../changeRequests/resolveChangeRequestRepository.ts";
+
 export function pullRequestFromGitActionResult(
   result: GitRunStackedActionResult,
 ): OrchestrationThreadPullRequest | null {
@@ -29,6 +31,9 @@ export function pullRequestFromGitActionResult(
     baseBranch: pr.baseBranch,
     headBranch: pr.headBranch,
     state: "open",
+    // The `/-/merge_requests/<iid>` URL shape is GitLab's alone, on any host. GitHub links keep
+    // no `host` key, exactly as before.
+    ...(parseGitLabMergeRequestUrl(pr.url) ? { host: "gitlab" as const } : {}),
   };
 }
 

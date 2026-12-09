@@ -77,6 +77,16 @@ export interface ChangeRequestHostShape {
     readonly branch: string | null;
   }) => Effect.Effect<ChangeRequestRepository>;
   /**
+   * The checkout's remote that points at this GitLab project, checking every configured remote,
+   * or null. Accepts a GitLab reference that is not the branch's push remote (a GitHub origin
+   * with a GitLab push remote, say) without letting a URL name a host the checkout lacks.
+   */
+  readonly findGitLabRemote: (input: {
+    readonly cwd: string;
+    readonly gitlabHost: string;
+    readonly projectPath: string;
+  }) => Effect.Effect<Extract<ChangeRequestRepository, { host: "gitlab" }> | null>;
+  /**
    * Run a background read through the host's read queue. GitHub uses its shared queue; GitLab
    * reads are already queued inside `GitLabCli`, so this runs the effect as is.
    */
@@ -104,6 +114,13 @@ export interface ChangeRequestHostShape {
     reference: ChangeRequestReference,
     options?: { readonly background?: boolean },
   ) => Effect.Effect<GitHubPullRequestSummary, ChangeRequestHostError>;
+  /**
+   * Fail early when `create` is bound to fail for the repository itself: a GitLab fork, whose
+   * merge requests target another project. Always succeeds on GitHub, with no process run.
+   */
+  readonly assertCanCreate: (
+    repo: ChangeRequestRepository,
+  ) => Effect.Effect<void, ChangeRequestHostError>;
   /**
    * Create a change request. GitHub returns null (callers look the new PR up, as today) and fails
    * with `gh`'s own error when one already exists; the body is written to a temp file that is

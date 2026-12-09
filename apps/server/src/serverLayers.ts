@@ -35,8 +35,11 @@ import type { DeviceService } from "./device/Services/DeviceService";
 import { ComputerServiceLive } from "./computer/Layers/ComputerService";
 import { KeybindingsLive } from "./keybindings";
 import { GitCoreLive } from "./git/Layers/GitCore";
-import { GitHubCliLive } from "./git/Layers/GitHubCli";
-import { GitLayerLive, TextGenerationLayerLive } from "./git/runtimeLayer";
+import {
+  ChangeRequestHostLayerLive,
+  GitLayerLive,
+  TextGenerationLayerLive,
+} from "./git/runtimeLayer";
 import { TerminalLayerLive } from "./terminal/runtimeLayer";
 import { AuthControlPlaneLive } from "./auth/Layers/AuthControlPlane";
 import { BootstrapCredentialServiceLive } from "./auth/Layers/BootstrapCredentialService";
@@ -82,7 +85,6 @@ import { PullRequestAutoMergeServiceLive } from "./pullRequestAutoMerge/Layers/P
 import { ComposerPredictionServiceLive } from "./composerPrediction/Layers/ComposerPredictionService";
 import { GitHubInboxServiceLive } from "./githubInbox/Layers/GitHubInboxService";
 import { GitLabCliLive } from "./git/Layers/GitLabCli";
-import { ChangeRequestHostLive } from "./changeRequests/Layers/ChangeRequestHost";
 import { ProviderHealthLive } from "./provider/Layers/ProviderHealth";
 import { makeServerProviderLayer } from "./provider/runtimeLayer";
 
@@ -124,9 +126,7 @@ export function makeServerRuntimeServicesLayer(
     // GitHubInboxService lists GitLab issues through glab.
     GitLabCliLive,
     // Pull requests on GitHub and merge requests on GitLab, chosen per branch push remote.
-    ChangeRequestHostLive.pipe(
-      Layer.provide(Layer.mergeAll(GitCoreLive, GitHubCliLive, GitLabCliLive)),
-    ),
+    ChangeRequestHostLayerLive,
     TextGenerationLayerLive,
     TerminalLayerLive,
     WorkspaceLayerLive,

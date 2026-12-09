@@ -2,10 +2,7 @@ import { Effect, Exit, Scope } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { ExecuteGitInput, GitCoreShape } from "../git/Services/GitCore.ts";
-import {
-  changeRequestRepositoryFromUrl,
-  makeChangeRequestRepositoryResolver,
-} from "./resolveChangeRequestRepository.ts";
+import { makeChangeRequestRepositoryResolver } from "./resolveChangeRequestRepository.ts";
 
 interface RepoConfig {
   readonly urls?: Readonly<Record<string, string>>;
@@ -13,6 +10,8 @@ interface RepoConfig {
   readonly branchPushRemote?: Readonly<Record<string, string>>;
   readonly pushDefault?: string;
   readonly fail?: boolean;
+  /** Extra raw `key\nvalue\0` records appended after the others (later config wins). */
+  readonly raw?: ReadonlyArray<readonly [string, string]>;
 }
 
 function makeGit(configs: Readonly<Record<string, RepoConfig>>, calls: string[][] = []) {
@@ -33,6 +32,7 @@ function makeGit(configs: Readonly<Record<string, RepoConfig>>, calls: string[][
         ),
         ...(config.pushDefault ? [`remote.pushdefault\n${config.pushDefault}\0`] : []),
         ...Object.entries(config.urls ?? {}).map(([name, url]) => `remote.${name}.url\n${url}\0`),
+        ...(config.raw ?? []).map(([key, value]) => `${key}\n${value}\0`),
       ];
       return Effect.succeed({
         code: records.length > 0 ? 0 : 1,
@@ -69,7 +69,12 @@ function makeResolver(
         }),
     }).pipe(Effect.provideService(Scope.Scope, scope)),
   );
-  return { resolve: resolver, authChecks, gitCalls };
+  return {
+    resolve: resolver.resolveRepository,
+    findGitLabRemote: resolver.findGitLabRemote,
+    authChecks,
+    gitCalls,
+  };
 }
 
 describe("resolveChangeRequestRepository", () => {
@@ -120,6 +125,30 @@ describe("resolveChangeRequestRepository", () => {
     expect(a).toMatchObject({ host: "gitlab", remoteName: "origin" });
     const b = await Effect.runPromise(resolve({ cwd: "/b", branch: "feature" }));
     expect(b).toMatchObject({ host: "gitlab", remoteName: "mirror" });
+  });
+
+  it("reads repeated config keys last-wins, as git does", async () => {
+    const { resolve } = makeResolver({
+      // A global `remote.pushDefault=origin` overridden locally to the GitLab mirror.
+      "/push-default": {
+        urls: { origin: "git@github.com:acme/app.git", mirror: "git@gitlab.com:group/app.git" },
+        raw: [
+          ["remote.pushdefault", "origin"],
+          ["remote.pushdefault", "mirror"],
+        ],
+      },
+      // `remote.origin.url` set twice: the later (GitLab) URL is the one git uses.
+      "/url": {
+        raw: [
+          ["remote.origin.url", "git@github.com:acme/app.git"],
+          ["remote.origin.url", "git@gitlab.com:group/app.git"],
+        ],
+      },
+    });
+    const pushDefault = await Effect.runPromise(resolve({ cwd: "/push-default", branch: "f" }));
+    expect(pushDefault).toMatchObject({ host: "gitlab", remoteName: "mirror" });
+    const url = await Effect.runPromise(resolve({ cwd: "/url", branch: "f" }));
+    expect(url).toMatchObject({ host: "gitlab", projectPath: "group/app", remoteName: "origin" });
   });
 
   it("treats a self-hosted host glab is signed in to as GitLab", async () => {
@@ -186,36 +215,64 @@ describe("resolveChangeRequestRepository", () => {
   });
 });
 
-describe("changeRequestRepositoryFromUrl", () => {
-  it("reads a GitLab merge request URL", () => {
-    expect(
-      changeRequestRepositoryFromUrl(
-        "https://gitlab.example.com/group/sub/app/-/merge_requests/42",
-        "/repo",
-      ),
-    ).toEqual({
-      repository: {
-        host: "gitlab",
-        gitlabHost: "gitlab.example.com",
-        projectPath: "group/sub/app",
-        cwd: "/repo",
-        remoteName: null,
+describe("findGitLabRemote", () => {
+  const find = (
+    resolver: ReturnType<typeof makeResolver>,
+    gitlabHost: string,
+    projectPath: string,
+    cwd = "/repo",
+  ) => Effect.runPromise(resolver.findGitLabRemote({ cwd, gitlabHost, projectPath }));
+
+  it("matches a GitLab push remote when origin is GitHub", async () => {
+    const resolver = makeResolver(
+      {
+        "/repo": {
+          urls: {
+            origin: "git@github.com:acme/app.git",
+            gitlab: "git@code.example.com:group/app.git",
+          },
+          branchPushRemote: { main: "gitlab" },
+        },
       },
-      reference: 42,
+      ["code.example.com"],
+    );
+    // The default-remote resolution says GitHub, which is what used to reject this project.
+    expect((await Effect.runPromise(resolver.resolve({ cwd: "/repo", branch: null }))).host).toBe(
+      "github",
+    );
+    expect(await find(resolver, "code.example.com", "Group/App")).toEqual({
+      host: "gitlab",
+      gitlabHost: "code.example.com",
+      projectPath: "group/app",
+      cwd: "/repo",
+      remoteName: "gitlab",
     });
+    expect(resolver.gitCalls.at(-1)?.at(-1)).toBe("^(remote\\.pushdefault|remote\\..*\\.url)$");
   });
 
-  it("keeps GitHub and unknown URLs as GitHub references", () => {
-    const url = "https://github.com/acme/app/pull/12";
-    expect(changeRequestRepositoryFromUrl(url, "/repo")).toEqual({
-      repository: { host: "github", nameWithOwner: "acme/app", cwd: "/repo", remoteName: null },
-      reference: url,
+  it("rejects another project and an unauthenticated self-hosted host", async () => {
+    const resolver = makeResolver({
+      "/repo": { urls: { origin: "git@code.example.com:group/app.git" } },
     });
-    // A merge-request-shaped URL on a host not known as GitLab stays on the GitHub path.
-    const other = "https://code.example.com/team/app/-/merge_requests/3";
-    expect(changeRequestRepositoryFromUrl(other, "/repo")).toEqual({
-      repository: { host: "github", nameWithOwner: null, cwd: "/repo", remoteName: null },
-      reference: other,
-    });
+    expect(await find(resolver, "code.example.com", "group/other")).toBeNull();
+    // Only the matching remote is classified, and `glab` is not signed in to it.
+    expect(await find(resolver, "code.example.com", "group/app")).toBeNull();
+    expect(resolver.authChecks).toEqual(["code.example.com"]);
+    expect(await find(resolver, "evil.example.net", "group/app")).toBeNull();
+    expect(resolver.authChecks).toEqual(["code.example.com"]);
+  });
+
+  it("matches a self-hosted web URL with a port only through an HTTPS remote on that port", async () => {
+    const https = makeResolver(
+      { "/repo": { urls: { origin: "https://code.example.com:8443/group/app.git" } } },
+      ["code.example.com:8443"],
+    );
+    expect((await find(https, "code.example.com:8443", "group/app"))?.remoteName).toBe("origin");
+    // An SSH remote carries no web port, so the ported web URL does not match it (documented).
+    const ssh = makeResolver(
+      { "/repo": { urls: { origin: "ssh://git@code.example.com:2222/group/app.git" } } },
+      ["code.example.com"],
+    );
+    expect(await find(ssh, "code.example.com:8443", "group/app")).toBeNull();
   });
 });

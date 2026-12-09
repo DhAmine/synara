@@ -5,7 +5,8 @@
 //          from the working directory exactly as before. Remote URLs are untrusted input.
 // Layer: Server change-request logic
 // Exports: makeChangeRequestRepositoryResolver, changeRequestRepositoryFromUrl,
-//          parseGitLabMergeRequestUrl
+//          parseGitLabMergeRequestUrl, readBranchRemoteConfig, pushRemoteCandidates,
+//          normalizeRemoteName
 
 import {
   parseGitHubRepositoryNameWithOwnerFromPullRequestUrl,
@@ -27,6 +28,8 @@ const HOST_CACHE_MAX_ENTRIES = 256;
 const HOST_CACHE_TTL_MS = 5 * 60_000;
 const CONFIG_MAX_OUTPUT_BYTES = 256 * 1024;
 
+type GitLabRepository = Extract<ChangeRequestRepository, { host: "gitlab" }>;
+
 type RemoteHost =
   | { readonly host: "github"; readonly nameWithOwner: string | null }
   | { readonly host: "gitlab"; readonly gitlabHost: string; readonly projectPath: string };
@@ -40,35 +43,59 @@ function escapeRegex(value: string): string {
   return value.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 }
 
-function normalizeRemoteName(value: string | undefined): string | null {
+/** A configured remote name, or null for an empty value or `.` (the local repository). */
+export function normalizeRemoteName(value: string | null | undefined): string | null {
   const trimmed = value?.trim() ?? "";
   return trimmed.length > 0 && trimmed !== "." ? trimmed : null;
 }
 
+/** The branch's remote settings, each the last value git has for it (git's own rule). */
+export interface BranchRemoteConfig {
+  readonly remote: string | null;
+  readonly pushRemote: string | null;
+  readonly pushDefault: string | null;
+  /** `remote.<name>.url` per remote; only filled when the read asked for URLs. */
+  readonly urls: ReadonlyMap<string, string>;
+}
+
+const EMPTY_BRANCH_REMOTE_CONFIG: BranchRemoteConfig = {
+  remote: null,
+  pushRemote: null,
+  pushDefault: null,
+  urls: new Map(),
+};
+
 /**
- * The remote `git push` would use for the branch: `branch.<name>.pushRemote`,
- * `remote.pushDefault`, `branch.<name>.remote`, then `origin`, then the only remote if there is
- * exactly one. Null when none of them is a configured remote with a URL.
+ * One `git config --null --get-regexp` run for the branch's `remote`/`pushRemote`, the
+ * repository's `remote.pushDefault` and, with `includeUrls`, every `remote.<name>.url`. Repeated
+ * keys (a global value with a local override, say) are last-wins, as `git config --get` and
+ * `git push` read them. An unreadable config reads as empty.
  */
-function readPushRemote(git: GitCoreShape, cwd: string, branch: string | null) {
-  const branchKeys = branch ? `branch\\.${escapeRegex(branch)}\\.(pushremote|remote)|` : "";
+export function readBranchRemoteConfig(
+  git: GitCoreShape,
+  input: {
+    readonly operation: string;
+    readonly cwd: string;
+    readonly branch: string | null;
+    readonly includeUrls: boolean;
+  },
+): Effect.Effect<BranchRemoteConfig> {
+  const branchKeys = input.branch
+    ? `branch\\.${escapeRegex(input.branch)}\\.(pushremote|remote)|`
+    : "";
+  const urlKeys = input.includeUrls ? "|remote\\..*\\.url" : "";
   return git
     .execute({
-      operation: "ChangeRequestHost.resolveRepository.config",
-      cwd,
+      operation: input.operation,
+      cwd: input.cwd,
       // Git matches the canonical key, whose section and variable names are lowercase.
-      args: [
-        "config",
-        "--null",
-        "--get-regexp",
-        `^(${branchKeys}remote\\.pushdefault|remote\\..*\\.url)$`,
-      ],
+      args: ["config", "--null", "--get-regexp", `^(${branchKeys}remote\\.pushdefault${urlKeys})$`],
       allowNonZeroExit: true,
       maxOutputBytes: CONFIG_MAX_OUTPUT_BYTES,
     })
     .pipe(
-      Effect.map((result): PushRemote | null => {
-        if (result.code !== 0) return null;
+      Effect.map((result): BranchRemoteConfig => {
+        if (result.code !== 0) return EMPTY_BRANCH_REMOTE_CONFIG;
         const values = new Map<string, string>();
         const urls = new Map<string, string>();
         for (const record of result.stdout.split("\0")) {
@@ -78,30 +105,66 @@ function readPushRemote(git: GitCoreShape, cwd: string, branch: string | null) {
           const value = record.slice(separator + 1).trim();
           const remoteUrl = /^remote\.(.+)\.url$/i.exec(key);
           if (remoteUrl?.[1]) {
-            if (!urls.has(remoteUrl[1]) && value.length > 0) urls.set(remoteUrl[1], value);
+            // Last-wins; an empty value clears the URL.
+            if (value.length > 0) urls.set(remoteUrl[1], value);
+            else urls.delete(remoteUrl[1]);
             continue;
           }
-          const lowerKey = key.toLowerCase();
-          if (!values.has(lowerKey)) values.set(lowerKey, value);
+          values.set(key.toLowerCase(), value);
         }
-        const branchKey = branch ? `branch.${branch}`.toLowerCase() : null;
-        const candidates = [
-          branchKey ? values.get(`${branchKey}.pushremote`) : undefined,
-          values.get("remote.pushdefault"),
-          branchKey ? values.get(`${branchKey}.remote`) : undefined,
-          "origin",
-          urls.size === 1 ? [...urls.keys()][0] : undefined,
-        ];
-        for (const candidate of candidates) {
-          const remoteName = normalizeRemoteName(candidate);
-          const url = remoteName ? urls.get(remoteName) : undefined;
-          if (remoteName && url) return { remoteName, url };
-        }
-        return null;
+        const branchKey = input.branch ? `branch.${input.branch}`.toLowerCase() : null;
+        const value = (key: string | null) => {
+          const found = key ? values.get(key) : undefined;
+          return found !== undefined && found.length > 0 ? found : null;
+        };
+        return {
+          remote: value(branchKey && `${branchKey}.remote`),
+          pushRemote: value(branchKey && `${branchKey}.pushremote`),
+          pushDefault: value("remote.pushdefault"),
+          urls,
+        };
       }),
       // An unreadable config is not a reason to hide a GitHub repository.
-      Effect.catch(() => Effect.succeed(null)),
+      Effect.catch(() => Effect.succeed(EMPTY_BRANCH_REMOTE_CONFIG)),
     );
+}
+
+/**
+ * The remotes `git push` would consider, in order: `branch.<name>.pushRemote`,
+ * `remote.pushDefault`, `branch.<name>.remote`, then `origin`. Never empty.
+ */
+export function pushRemoteCandidates(config: BranchRemoteConfig): ReadonlyArray<string> {
+  const candidates: string[] = [];
+  for (const value of [config.pushRemote, config.pushDefault, config.remote, "origin"]) {
+    const name = normalizeRemoteName(value);
+    if (name && !candidates.includes(name)) candidates.push(name);
+  }
+  return candidates;
+}
+
+/**
+ * The remote `git push` would use for the branch: the first push candidate that is a configured
+ * remote with a URL, else the only remote if there is exactly one. Null when there is none.
+ */
+function readPushRemote(git: GitCoreShape, cwd: string, branch: string | null) {
+  return readBranchRemoteConfig(git, {
+    operation: "ChangeRequestHost.resolveRepository.config",
+    cwd,
+    branch,
+    includeUrls: true,
+  }).pipe(
+    Effect.map((config): PushRemote | null => {
+      const candidates = [
+        ...pushRemoteCandidates(config),
+        ...(config.urls.size === 1 ? [...config.urls.keys()] : []),
+      ];
+      for (const remoteName of candidates) {
+        const url = config.urls.get(remoteName);
+        if (url) return { remoteName, url };
+      }
+      return null;
+    }),
+  );
 }
 
 /**
@@ -131,7 +194,7 @@ export const makeChangeRequestRepositoryResolver = (dependencies: {
           : ({ host: "github", nameWithOwner: null } as const);
       });
 
-    return (input: {
+    const resolveRepository = (input: {
       readonly cwd: string;
       readonly branch: string | null;
     }): Effect.Effect<ChangeRequestRepository> =>
@@ -146,6 +209,46 @@ export const makeChangeRequestRepositoryResolver = (dependencies: {
         );
         return { ...resolved, cwd: input.cwd, remoteName: pushRemote.remoteName };
       });
+
+    /**
+     * The checkout's remote that points at this GitLab project, from every configured remote
+     * (push candidates first, then the rest by name), or null. A checkout whose origin is GitHub
+     * and whose push remote is GitLab still matches. Only remotes whose URL names this host and
+     * path are classified, so other hosts never cost a `glab auth status` check.
+     */
+    const findGitLabRemote = (input: {
+      readonly cwd: string;
+      readonly gitlabHost: string;
+      readonly projectPath: string;
+    }): Effect.Effect<GitLabRepository | null> =>
+      Effect.gen(function* () {
+        const config = yield* readBranchRemoteConfig(dependencies.git, {
+          operation: "ChangeRequestHost.findGitLabRemote.config",
+          cwd: input.cwd,
+          branch: null,
+          includeUrls: true,
+        });
+        const candidates = pushRemoteCandidates(config).filter((name) => config.urls.has(name));
+        const others = [...config.urls.keys()].filter((name) => !candidates.includes(name)).sort();
+        const host = input.gitlabHost.toLowerCase();
+        const projectPath = input.projectPath.toLowerCase();
+        for (const remoteName of [...candidates, ...others]) {
+          const url = config.urls.get(remoteName);
+          const parsed = parseGitLabRemoteUrl(url);
+          if (!url || parsed?.host !== host || parsed.path.toLowerCase() !== projectPath) continue;
+          const resolved = yield* hostCache.get(`${input.cwd}\0${remoteName}`, classify(url));
+          if (
+            resolved.host === "gitlab" &&
+            resolved.gitlabHost.toLowerCase() === host &&
+            resolved.projectPath.toLowerCase() === projectPath
+          ) {
+            return { ...resolved, cwd: input.cwd, remoteName };
+          }
+        }
+        return null;
+      });
+
+    return { resolveRepository, findGitLabRemote };
   });
 
 /** A GitLab merge request web URL: `https://<host>/<group/…/project>/-/merge_requests/<iid>`. */

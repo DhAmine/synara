@@ -23,11 +23,22 @@ import { Cause, Clock, Duration, Effect, Layer, Option, Schedule } from "effect"
 import * as Semaphore from "effect/Semaphore";
 import { homedir } from "node:os";
 
+import {
+  changeRequestLabel,
+  invalidChangeRequestUrlMessage,
+  normalizeGitLabMergeRequestUrl,
+  resolveChangeRequestFromUrl,
+} from "../../changeRequests/changeRequestUrl.ts";
+import { parseGitLabMergeRequestUrl } from "../../changeRequests/resolveChangeRequestRepository.ts";
+import {
+  ChangeRequestHost,
+  type ChangeRequestRepository,
+} from "../../changeRequests/Services/ChangeRequestHost.ts";
 import { resolveThreadWorkspaceCwd } from "../../checkpointing/Utils.ts";
-import { GitHubCli } from "../../git/Services/GitHubCli.ts";
 import { OrchestrationEngineService } from "../../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { PullRequestAutoMergeRepository } from "../../persistence/Services/PullRequestAutoMergeRepository.ts";
+import { isPullRequestMergeMethodAllowed } from "../../pullRequests.logic.ts";
 import {
   decidePullRequestAutoMerge,
   isHeadMovedMergeError,
@@ -47,10 +58,8 @@ const PULL_REQUEST_AUTO_MERGE_CONCURRENCY = 4;
 const activityId = (threadId: ThreadId, label: string) =>
   `pull-request-auto-merge:${threadId}:${label}:${crypto.randomUUID()}`;
 
-const pullRequestLabel = (url: string) => {
-  const number = /\/pull\/(\d+)/.exec(url)?.[1];
-  return number ? `PR #${number}` : "the pull request";
-};
+/** "PR #12" on GitHub (unchanged), "MR !12" on GitLab. */
+const pullRequestLabel = changeRequestLabel;
 
 const pullRequestNumber = (url: string) => {
   const number = Number(/\/pull\/(\d+)/.exec(url)?.[1]);
@@ -73,15 +82,27 @@ const STOP_SUMMARIES: Record<
     kind: "stopped",
     summary: (label) => `Auto-merge turned off: GitHub no longer has auto-merge on for ${label}`,
   },
+  "disabled-on-gitlab": {
+    kind: "stopped",
+    summary: (label) => `Auto-merge turned off: GitLab no longer has auto-merge on for ${label}`,
+  },
 };
 
 const rowKey = (state: { threadId: ThreadId; pullRequestUrl: string }) =>
   `${state.threadId}:${state.pullRequestUrl}`;
 
+/** GitHub reads and writes keep today's `gh` call shape: by repository and number, in `cwd`. */
+const githubRepository = (nameWithOwner: string, cwd: string): ChangeRequestRepository => ({
+  host: "github",
+  nameWithOwner,
+  cwd,
+  remoteName: null,
+});
+
 const make = Effect.gen(function* () {
   const repository = yield* PullRequestAutoMergeRepository;
   const snapshotQuery = yield* ProjectionSnapshotQuery;
-  const gitHubCli = yield* GitHubCli;
+  const changeRequests = yield* ChangeRequestHost;
   const orchestrationEngine = yield* OrchestrationEngineService;
   // Serializes switch changes with the watcher's decisions, so turning Auto-merge off can never
   // race a merge the watcher already decided on.
@@ -105,6 +126,17 @@ const make = Effect.gen(function* () {
     );
     return project ? (resolveThreadWorkspaceCwd({ thread, projects: [project] }) ?? null) : null;
   });
+
+  /**
+   * A GitLab row's repository, from its merge request URL (see `resolveChangeRequestFromUrl`).
+   * GitHub rows never come here: they keep today's URL parsing and `gh` calls.
+   */
+  const gitlabRepository = (url: string, cwd: string) =>
+    resolveChangeRequestFromUrl({
+      url,
+      cwd,
+      findGitLabRemote: changeRequests.findGitLabRemote,
+    }).pipe(Effect.map((repository) => (repository?.host === "gitlab" ? repository : null)));
 
   const appendActivity = (threadId: ThreadId, kind: string, summary: string) => {
     const createdAt = new Date().toISOString();
@@ -151,14 +183,31 @@ const make = Effect.gen(function* () {
           const thread = Option.getOrNull(yield* snapshotQuery.getThreadShellById(threadId));
           // `--repo` makes the command independent of the checkout; any existing folder works.
           const cwd = (thread ? yield* resolveThreadCwd(thread) : null) ?? homedir();
-          yield* gitHubCli.setPullRequestAutoMerge({
-            cwd,
-            repository: repo,
-            number,
+          yield* changeRequests.setAutoMerge(githubRepository(repo, cwd), number, {
             enabled: false,
-            mergeMethod: row.mergeMethod,
+            method: row.mergeMethod,
           });
         }
+      }
+      if (row.mode === "gitlab" && row.status === "waiting") {
+        // The row's mode already says GitLab, and its stored canonical URL names the host and
+        // project, so cancel there without depending on the checkout (which may be gone). A
+        // failed cancel keeps the row and surfaces the error instead of reporting it off.
+        const mergeRequest = parseGitLabMergeRequestUrl(row.pullRequestUrl);
+        if (!mergeRequest) {
+          return yield* fail("Could not read the GitLab merge request to turn Auto-merge off.");
+        }
+        yield* changeRequests.setAutoMerge(
+          {
+            host: "gitlab",
+            gitlabHost: mergeRequest.host,
+            projectPath: mergeRequest.projectPath,
+            cwd: homedir(),
+            remoteName: null,
+          },
+          mergeRequest.iid,
+          { enabled: false, method: row.mergeMethod },
+        );
       }
       yield* repository.delete({ threadId, pullRequestUrl: row.pullRequestUrl });
       nextPollAt.delete(rowKey(row));
@@ -177,21 +226,36 @@ const make = Effect.gen(function* () {
     }
     const cwd = yield* resolveThreadCwd(thread);
     if (!cwd) return yield* fail("This thread has no workspace to read the pull request from.");
-    const pullRequest = yield* gitHubCli.getPullRequestMergeReadiness({
-      cwd,
-      reference: requestedUrl,
-    });
+    const isGitLab = normalizeGitLabMergeRequestUrl(requestedUrl) === requestedUrl;
+    const readRepository: ChangeRequestRepository | null = isGitLab
+      ? yield* gitlabRepository(requestedUrl, cwd)
+      : { host: "github", nameWithOwner: null, cwd, remoteName: null };
+    if (!readRepository) {
+      return yield* fail("This merge request is not on this thread's GitLab project.");
+    }
+    const pullRequest = yield* changeRequests.getMergeReadiness(readRepository, requestedUrl);
     if (pullRequest.state !== "open") {
       return yield* fail("Only open pull requests can be auto-merged.");
     }
     if (pullRequest.isDraft) {
       return yield* fail("Mark the pull request ready for review before turning on Auto-merge.");
     }
-    const canonicalUrl = normalizeGitHubPullRequestUrl(pullRequest.url);
-    const repo = canonicalUrl
-      ? parseGitHubRepositoryNameWithOwnerFromPullRequestUrl(canonicalUrl)
-      : null;
-    if (!canonicalUrl || !repo) return yield* fail("GitHub returned an invalid pull request URL.");
+    let canonicalUrl: string;
+    let mutationRepository: ChangeRequestRepository;
+    if (readRepository.host === "gitlab") {
+      const gitlabUrl = normalizeGitLabMergeRequestUrl(pullRequest.url);
+      if (!gitlabUrl) return yield* fail("GitLab returned an invalid merge request URL.");
+      canonicalUrl = gitlabUrl;
+      mutationRepository = readRepository;
+    } else {
+      const githubUrl = normalizeGitHubPullRequestUrl(pullRequest.url);
+      const repo = githubUrl
+        ? parseGitHubRepositoryNameWithOwnerFromPullRequestUrl(githubUrl)
+        : null;
+      if (!githubUrl || !repo) return yield* fail("GitHub returned an invalid pull request URL.");
+      canonicalUrl = githubUrl;
+      mutationRepository = githubRepository(repo, cwd);
+    }
     const owner = (yield* repository.listActive()).find(
       (row) => row.pullRequestUrl === canonicalUrl && row.threadId !== threadId,
     );
@@ -201,12 +265,20 @@ const make = Effect.gen(function* () {
       );
     }
 
-    const { outcome } = yield* gitHubCli.setPullRequestAutoMerge({
-      cwd,
-      repository: repo,
-      number: pullRequest.number,
+    // GitLab silently merges another way when a method is off, so refuse it up front rather
+    // than store a row that could only pause later.
+    const disallowedMethod = `This project does not allow the ${mergeMethod} merge method.`;
+    if (mutationRepository.host === "gitlab") {
+      const capabilities = yield* changeRequests.getMergeCapabilities(mutationRepository);
+      if (!isPullRequestMergeMethodAllowed(capabilities, mergeMethod)) {
+        return yield* fail(disallowedMethod);
+      }
+    }
+    // `unsupported` means the host cannot set native auto-merge here (GitHub: off for the
+    // repository; GitLab: refused, such as without a pipeline), so Synara merges it itself.
+    const { outcome } = yield* changeRequests.setAutoMerge(mutationRepository, pullRequest.number, {
       enabled: true,
-      mergeMethod,
+      method: mergeMethod,
     });
     if (outcome === "merged") {
       yield* repository.delete({ threadId, pullRequestUrl: canonicalUrl });
@@ -221,7 +293,8 @@ const make = Effect.gen(function* () {
       threadId,
       pullRequestUrl: canonicalUrl,
       mergeMethod,
-      mode: outcome === "enabled" ? "github" : "synara",
+      // Native auto-merge belongs to the repository's host; otherwise Synara merges it itself.
+      mode: outcome === "enabled" ? mutationRepository.host : "synara",
       status: "waiting",
       lastError: null,
       updatedAt: nextUpdatedAt(),
@@ -233,8 +306,10 @@ const make = Effect.gen(function* () {
 
   const set: PullRequestAutoMergeServiceShape["set"] = (input) =>
     Effect.gen(function* () {
-      const requestedUrl = normalizeGitHubPullRequestUrl(input.pullRequestUrl);
-      if (!requestedUrl) return yield* fail("A valid GitHub pull request URL is required.");
+      const requestedUrl =
+        normalizeGitHubPullRequestUrl(input.pullRequestUrl) ??
+        normalizeGitLabMergeRequestUrl(input.pullRequestUrl);
+      if (!requestedUrl) return yield* fail(invalidChangeRequestUrlMessage(input.pullRequestUrl));
       if (!input.enabled) {
         return yield* mutations.withPermits(1)(disable(input.threadId, requestedUrl));
       }
@@ -265,11 +340,18 @@ const make = Effect.gen(function* () {
 
     const thread = Option.getOrNull(yield* snapshotQuery.getThreadShellById(state.threadId));
     const cwd = thread && thread.archivedAt == null ? yield* resolveThreadCwd(thread) : null;
-    // GitHub reads go through the shared read queue and fail fast while rate limited.
-    const pullRequest = cwd
-      ? yield* gitHubCli
+    const changeRequestRepository: ChangeRequestRepository | null = cwd
+      ? state.mode === "gitlab" || normalizeGitHubPullRequestUrl(state.pullRequestUrl) === null
+        ? yield* gitlabRepository(state.pullRequestUrl, cwd)
+        : { host: "github", nameWithOwner: null, cwd, remoteName: null }
+      : null;
+    // GitHub reads go through the shared read queue and fail fast while rate limited; GitLab
+    // reads are queued inside `glab`'s own read gate.
+    const pullRequest = changeRequestRepository
+      ? yield* changeRequests
           .withRead(
-            gitHubCli.getPullRequestMergeReadiness({ cwd, reference: state.pullRequestUrl }),
+            changeRequestRepository,
+            changeRequests.getMergeReadiness(changeRequestRepository, state.pullRequestUrl),
           )
           .pipe(
             Effect.catchCause((cause) =>
@@ -310,17 +392,24 @@ const make = Effect.gen(function* () {
           case "stop":
             return yield* stop(current, decision.reason);
           case "merge": {
-            const number = pullRequestNumber(current.pullRequestUrl);
-            const repo = parseGitHubRepositoryNameWithOwnerFromPullRequestUrl(
-              current.pullRequestUrl,
-            );
-            if (number === null || !repo || !cwd) return;
-            const merged = yield* gitHubCli
-              .mergePullRequestAtHead({
-                cwd,
-                repository: repo,
-                number,
-                mergeMethod: current.mergeMethod,
+            if (!cwd || !changeRequestRepository || !pullRequest) return;
+            let mergeRepository: ChangeRequestRepository;
+            let number: number;
+            if (changeRequestRepository.host === "gitlab") {
+              mergeRepository = changeRequestRepository;
+              number = pullRequest.number;
+            } else {
+              const githubNumber = pullRequestNumber(current.pullRequestUrl);
+              const repo = parseGitHubRepositoryNameWithOwnerFromPullRequestUrl(
+                current.pullRequestUrl,
+              );
+              if (githubNumber === null || !repo) return;
+              mergeRepository = githubRepository(repo, cwd);
+              number = githubNumber;
+            }
+            const merged = yield* changeRequests
+              .mergeAtHead(mergeRepository, number, {
+                method: current.mergeMethod,
                 headSha: decision.headSha,
               })
               .pipe(

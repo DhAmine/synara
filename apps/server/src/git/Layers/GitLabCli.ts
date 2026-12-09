@@ -245,6 +245,7 @@ export function parseGlabMergeRequest(
   const pipelineStatus = nonEmptyString(pipeline?.status);
   const sourceProjectId = positiveInt(record.source_project_id);
   const targetProjectId = positiveInt(record.target_project_id);
+  const updatedAt = isoDate(record.updated_at);
   return {
     iid,
     url:
@@ -263,6 +264,7 @@ export function parseGlabMergeRequest(
     mergeWhenPipelineSucceeds:
       record.merge_when_pipeline_succeeds === true || record.auto_merge_enabled === true,
     headPipeline: pipelineStatus ? { status: pipelineStatus, jobs } : null,
+    ...(updatedAt ? { updatedAt } : {}),
   };
 }
 

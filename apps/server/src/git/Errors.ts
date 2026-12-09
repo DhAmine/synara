@@ -102,4 +102,5 @@ export type GitManagerServiceError =
   | GitCommandError
   | GitCheckoutDirtyWorktreeError
   | GitHubCliError
+  | GitLabCliError
   | TextGenerationError;

@@ -1,7 +1,12 @@
-import type { OrchestrationProject, PullRequestDetail } from "@synara/contracts";
+import type { OrchestrationProject, PullRequestDetail, ThreadId } from "@synara/contracts";
 import { githubAvatarUrlForLogin } from "@synara/shared/githubAvatar";
+import { parseGitLabRepositoryReference } from "@synara/shared/gitlabRepository";
 import { Effect } from "effect";
 
+import type {
+  ChangeRequestHostShape,
+  ChangeRequestRepository,
+} from "../changeRequests/Services/ChangeRequestHost";
 import type { GitHubCliShape } from "../git/Services/GitHubCli";
 import type { ProjectPullRequestPinsShape } from "../persistence/Services/ProjectPullRequestPins";
 import { isPullRequestMergeMethodAllowed } from "../pullRequests.logic";
@@ -9,11 +14,23 @@ import type { PullRequestServiceShape } from "./Services/PullRequestService";
 
 type PullRequestOperations = Pick<
   PullRequestServiceShape,
-  "detail" | "diff" | "action" | "comment" | "setPinned"
+  "detail" | "diff" | "action" | "comment" | "setPinned" | "mergeCapabilities"
 >;
+
+const githubRepository = (
+  project: OrchestrationProject,
+  nameWithOwner: string,
+): ChangeRequestRepository => ({
+  host: "github",
+  nameWithOwner,
+  cwd: project.workspaceRoot,
+  remoteName: null,
+});
 
 export function makePullRequestOperations(dependencies: {
   github: GitHubCliShape;
+  /** Merge and merge capabilities; the only operations that also serve GitLab projects. */
+  changeRequests: ChangeRequestHostShape;
   pins: ProjectPullRequestPinsShape;
   findProject: (
     projectId: Parameters<PullRequestServiceShape["detail"]>[0]["projectId"],
@@ -28,6 +45,11 @@ export function makePullRequestOperations(dependencies: {
     repository: string,
   ) => Effect.Effect<PullRequestDetail["mergeCapabilities"], unknown>;
   withGitHubRead: GitHubCliShape["withRead"];
+  /** The thread's checkout when the thread belongs to `project`, else null. */
+  findThreadCwd?: (
+    threadId: ThreadId,
+    project: OrchestrationProject,
+  ) => Effect.Effect<string | null, unknown>;
   /** Short server cache around a validated detail read; honours `forceRefresh`. */
   cacheDetail: (
     input: { projectId: string; repository: string; number: number; forceRefresh: boolean },
@@ -150,17 +172,88 @@ export function makePullRequestOperations(dependencies: {
       );
     });
 
+  /**
+   * A GitLab `host/path` reference, accepted only when one of the checkout's remotes points at
+   * that GitLab project. The thread's checkout is read when the caller names a thread of this
+   * project; otherwise the project's. Null for anything else (GitHub `owner/repo` never parses as
+   * GitLab, so GitHub references read no git config).
+   */
+  const resolveProjectGitLabRepository = (
+    project: OrchestrationProject,
+    reference: string,
+    threadId: ThreadId | undefined,
+  ) =>
+    Effect.gen(function* () {
+      const requested = parseGitLabRepositoryReference(reference);
+      if (!requested) return null;
+      const threadCwd =
+        threadId && dependencies.findThreadCwd
+          ? yield* dependencies.findThreadCwd(threadId, project)
+          : null;
+      const resolved = yield* dependencies.changeRequests.findGitLabRemote({
+        cwd: threadCwd ?? project.workspaceRoot,
+        gitlabHost: requested.host,
+        projectPath: requested.path,
+      });
+      if (!resolved) {
+        return yield* Effect.fail(
+          new Error("This GitLab project is not the project's repository."),
+        );
+      }
+      return resolved;
+    });
+
+  const mergeGitLab = (
+    project: OrchestrationProject,
+    repository: ChangeRequestRepository,
+    input: Parameters<PullRequestServiceShape["action"]>[0],
+  ) =>
+    Effect.gen(function* () {
+      const mergeMethod = input.mergeMethod ?? "merge";
+      const capabilities = yield* dependencies.changeRequests.getMergeCapabilities(repository);
+      if (!isPullRequestMergeMethodAllowed(capabilities, mergeMethod)) {
+        return yield* Effect.fail(
+          new Error(`The repository does not allow the ${mergeMethod} merge method.`),
+        );
+      }
+      const result = yield* dependencies.changeRequests
+        .merge(repository, input.number, mergeMethod)
+        .pipe(
+          Effect.ensuring(
+            dependencies.finalizeMutationCaches(input.repository, input.number, {
+              wholeRepository: true,
+            }),
+          ),
+        );
+      return {
+        projectId: project.id,
+        repository: input.repository,
+        number: input.number,
+        workspaceRoot: project.workspaceRoot,
+        mergeOutcome: result.mergeOutcome,
+      };
+    });
+
   const action: PullRequestServiceShape["action"] = (input) =>
     Effect.gen(function* () {
       const project = yield* dependencies.findProject(input.projectId);
+      // GitLab merge requests support only Merge here; every other action stays GitHub-only and
+      // is rejected by `validateProjectRepository` below exactly as before.
+      if (input.action === "merge") {
+        const gitlabRepository = yield* resolveProjectGitLabRepository(
+          project,
+          input.repository,
+          input.threadId,
+        );
+        if (gitlabRepository) return yield* mergeGitLab(project, gitlabRepository, input);
+      }
       const repository = yield* dependencies.validateProjectRepository(project, input.repository);
       if (input.action === "merge") {
         const mergeMethod = input.mergeMethod ?? "merge";
         // These reads authorize a user mutation, so they bypass the background pause.
-        const capabilities = yield* dependencies.github.getRepositoryMergeCapabilities({
-          cwd: project.workspaceRoot,
-          repository,
-        });
+        const capabilities = yield* dependencies.changeRequests.getMergeCapabilities(
+          githubRepository(project, repository),
+        );
         if (!isPullRequestMergeMethodAllowed(capabilities, mergeMethod)) {
           return yield* Effect.fail(
             new Error(`The repository does not allow the ${mergeMethod} merge method.`),
@@ -172,21 +265,27 @@ export function makePullRequestOperations(dependencies: {
           number: input.number,
         });
       }
-      const result = yield* dependencies.github
-        .runPullRequestAction({
-          cwd: project.workspaceRoot,
-          repository,
-          number: input.number,
-          action: input.action,
-          ...(input.mergeMethod ? { mergeMethod: input.mergeMethod } : {}),
-        })
-        .pipe(
-          Effect.ensuring(
-            dependencies.finalizeMutationCaches(repository, input.number, {
-              wholeRepository: input.action === "merge",
-            }),
-          ),
-        );
+      const result = yield* (
+        input.action === "merge"
+          ? dependencies.changeRequests.merge(
+              githubRepository(project, repository),
+              input.number,
+              input.mergeMethod,
+            )
+          : dependencies.github.runPullRequestAction({
+              cwd: project.workspaceRoot,
+              repository,
+              number: input.number,
+              action: input.action,
+              ...(input.mergeMethod ? { mergeMethod: input.mergeMethod } : {}),
+            })
+      ).pipe(
+        Effect.ensuring(
+          dependencies.finalizeMutationCaches(repository, input.number, {
+            wholeRepository: input.action === "merge",
+          }),
+        ),
+      );
       return {
         projectId: project.id,
         repository,
@@ -244,5 +343,24 @@ export function makePullRequestOperations(dependencies: {
       };
     });
 
-  return { detail, diff, action, comment, setPinned };
+  /**
+   * Merge capabilities on their own, for the GitLab pane's Merge control (GitHub panes get them
+   * inside `detail`). GitHub references go through the same validated, cached read as `detail`.
+   */
+  const mergeCapabilities: PullRequestServiceShape["mergeCapabilities"] = (input) =>
+    Effect.gen(function* () {
+      const project = yield* dependencies.findProject(input.projectId);
+      const gitlabRepository = yield* resolveProjectGitLabRepository(
+        project,
+        input.repository,
+        input.threadId,
+      );
+      if (gitlabRepository) {
+        return yield* dependencies.changeRequests.getMergeCapabilities(gitlabRepository);
+      }
+      const repository = yield* dependencies.validateProjectRepository(project, input.repository);
+      return yield* dependencies.loadMergeCapabilities(project.workspaceRoot, repository);
+    });
+
+  return { detail, diff, action, comment, setPinned, mergeCapabilities };
 }

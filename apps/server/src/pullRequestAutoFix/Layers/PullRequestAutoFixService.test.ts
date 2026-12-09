@@ -45,6 +45,13 @@ import {
 } from "../../provider/Services/ProviderService";
 import { PullRequestAutoFixService } from "../Services/PullRequestAutoFixService";
 import { PullRequestAutoFixServiceLive } from "./PullRequestAutoFixService";
+import { ChangeRequestHost } from "../../changeRequests/Services/ChangeRequestHost";
+import {
+  makeFakeGitLabCli,
+  makeTestChangeRequestHost,
+  makeTestMergeRequest,
+} from "../../changeRequests/testing/testChangeRequestHost";
+import type { GitLabCliShape } from "../../git/Services/GitLabCli";
 
 const threadId = ThreadId.makeUnsafe("auto-fix-chat");
 const url = "https://github.com/o/r/pull/7";
@@ -88,6 +95,7 @@ async function harness(
     background?: boolean;
     archived?: boolean;
     read?: GitHubCliShape["getPullRequestWithChecks"];
+    gitlab?: GitLabCliShape;
   } = {},
 ) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "synara-auto-fix-test-"));
@@ -118,6 +126,14 @@ async function harness(
     OrchestrationCommandReceiptRepositoryLive,
     PullRequestAutoFixRepositoryLive,
     Layer.succeed(GitHubCli, gitHub),
+    // The real change-request layer over the fake `gh` (and an optional fake `glab`).
+    Layer.effect(
+      ChangeRequestHost,
+      makeTestChangeRequestHost({
+        github: gitHub,
+        ...(options.gitlab ? { gitlab: options.gitlab } : {}),
+      }),
+    ),
     Layer.succeed(GitCore, git),
     Layer.succeed(ProviderService, provider),
   ).pipe(
@@ -464,5 +480,52 @@ describe("Auto-fix service durable decisions", () => {
     await h.start();
     await h.tick();
     expect(await h.turns()).toHaveLength(1);
+  });
+});
+
+describe("Auto-fix CI on GitLab", () => {
+  const mrUrl = "https://gitlab.com/group/app/-/merge_requests/7";
+  const failedPipeline = makeTestMergeRequest({
+    iid: 7,
+    url: mrUrl,
+    sourceBranch: "feature/a",
+    sha,
+    headPipeline: { status: "failed", jobs: [{ name: "lint", status: "failure", url: null }] },
+  });
+
+  it("watches a merge request and starts a glab fix turn when its pipeline fails", async () => {
+    const gitlab = makeFakeGitLabCli({ mergeRequest: failedPipeline });
+    const h = await harness({ gitlab: gitlab.service });
+    const service = await h.start();
+    const result = await Effect.runPromise(
+      service.set({ threadId, pullRequestUrl: mrUrl, enabled: true }),
+    );
+    expect(result.state).toMatchObject({ pullRequestUrl: mrUrl, status: "watching" });
+    await h.tick();
+    await expect.poll(h.turns).toHaveLength(1);
+    // The fix prompt is the user message sent with the turn.
+    const text = JSON.stringify(
+      await h.runtime.runPromise(Stream.runCollect(h.engine.readEvents(0))),
+    );
+    expect(text).toContain("MR !7");
+    expect(text).toContain("glab ci status");
+    expect(text).not.toContain("gh pr");
+    expect(h.reads()).toBe(0);
+    expect(gitlab.calls.some(([name]) => name === "getMergeRequest")).toBe(true);
+  });
+
+  it("refuses a merge request on a host it cannot match to the checkout", async () => {
+    const gitlab = makeFakeGitLabCli({ mergeRequest: failedPipeline });
+    const h = await harness({ gitlab: gitlab.service });
+    const service = await h.start();
+    const exit = await Effect.runPromiseExit(
+      service.set({
+        threadId,
+        pullRequestUrl: "https://code.example.com/group/app/-/merge_requests/7",
+        enabled: true,
+      }),
+    );
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(gitlab.calls.some(([name]) => name === "getMergeRequest")).toBe(false);
   });
 });

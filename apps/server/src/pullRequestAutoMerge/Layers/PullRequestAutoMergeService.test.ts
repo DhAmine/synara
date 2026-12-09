@@ -35,6 +35,15 @@ import { PullRequestAutoMergeRepository } from "../../persistence/Services/PullR
 import { SqlitePersistenceMemory } from "../../persistence/Layers/Sqlite";
 import { PullRequestAutoMergeService } from "../Services/PullRequestAutoMergeService";
 import { PullRequestAutoMergeServiceLive } from "./PullRequestAutoMergeService";
+import { ChangeRequestHost } from "../../changeRequests/Services/ChangeRequestHost";
+import {
+  makeFakeGitLabCli,
+  makeTestChangeRequestHost,
+  makeTestMergeRequest,
+} from "../../changeRequests/testing/testChangeRequestHost";
+import { GITLAB_HEAD_MOVED_DETAIL } from "../../changeRequests/gitlabMapping";
+import type { GitLabCliShape, GitLabMergeOutcome } from "../../git/Services/GitLabCli";
+import { GitLabCliError } from "../../git/Errors";
 
 const threadId = ThreadId.makeUnsafe("auto-merge-chat");
 const url = "https://github.com/o/r/pull/7";
@@ -77,6 +86,7 @@ async function harness(options: {
   nativeOutcome?: "enabled" | "merged" | "unsupported";
   mergeError?: string;
   archived?: boolean;
+  gitlab?: GitLabCliShape;
 }) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "synara-auto-merge-test-"));
   const calls: string[] = [];
@@ -112,6 +122,14 @@ async function harness(options: {
     OrchestrationProjectionSnapshotQueryLive,
     PullRequestAutoMergeRepositoryLive,
     Layer.succeed(GitHubCli, gitHub),
+    // The real change-request layer over the fake `gh` (and an optional fake `glab`).
+    Layer.effect(
+      ChangeRequestHost,
+      makeTestChangeRequestHost({
+        github: gitHub,
+        ...(options.gitlab ? { gitlab: options.gitlab } : {}),
+      }),
+    ),
   ).pipe(
     Layer.provideMerge(SqlitePersistenceMemory),
     Layer.provideMerge(ServerConfig.layerTest(home, home)),
@@ -204,7 +222,21 @@ async function harness(options: {
     (await runtime.runPromise(Stream.runCollect(engine.readEvents(0))))
       .filter((event) => event.type === "thread.activity-appended")
       .map((event) => (event.payload as { activity: { kind: string } }).activity.kind);
-  return { start, tick, settled, states, activities, calls, closeScope, runtime };
+  const activitySummaries = async () =>
+    (await runtime.runPromise(Stream.runCollect(engine.readEvents(0))))
+      .filter((event) => event.type === "thread.activity-appended")
+      .map((event) => (event.payload as { activity: { summary: string } }).activity.summary);
+  return {
+    start,
+    tick,
+    settled,
+    states,
+    activities,
+    activitySummaries,
+    calls,
+    closeScope,
+    runtime,
+  };
 }
 
 describe("Auto-merge service", () => {
@@ -348,5 +380,271 @@ describe("Auto-merge service", () => {
     const reads = h.calls.length;
     await h.runtime.runPromise(TestClock.adjust("5 minutes").pipe(Effect.scoped));
     expect(h.calls.length).toBe(reads);
+  });
+
+  it("words GitHub's dropped-request notice exactly as before", async () => {
+    const h = await harness({
+      state: row({ mode: "github" }),
+      pullRequest: () => readiness({ autoMergeEnabled: false }),
+    });
+    await h.start();
+    await h.settled();
+    await expect.poll(() => h.states()).toEqual([]);
+    expect(await h.activitySummaries()).toContain(
+      "Auto-merge turned off: GitHub no longer has auto-merge on for PR #7",
+    );
+  });
+});
+
+describe("Auto-merge service on GitLab", () => {
+  const mrUrl = "https://gitlab.com/group/app/-/merge_requests/7";
+  const mergeRequest = (overrides: Parameters<typeof makeTestMergeRequest>[0] = {}) =>
+    makeTestMergeRequest({ iid: 7, url: mrUrl, sha, ...overrides });
+
+  it("turns GitLab's native auto-merge on (mode gitlab) and off", async () => {
+    const gitlab = makeFakeGitLabCli({ mergeRequest: mergeRequest(), mergeOutcome: "enabled" });
+    const h = await harness({ gitlab: gitlab.service });
+    const service = await h.start();
+    const result = await Effect.runPromise(
+      service.set({ threadId, pullRequestUrl: mrUrl, enabled: true, mergeMethod: "squash" }),
+    );
+    expect(result.state).toMatchObject({
+      mode: "gitlab",
+      status: "waiting",
+      pullRequestUrl: mrUrl,
+    });
+    expect(gitlab.calls.find(([name]) => name === "mergeMergeRequest")?.[1]).toMatchObject({
+      host: "gitlab.com",
+      projectPath: "group/app",
+      iid: 7,
+      method: "squash",
+      whenPipelineSucceeds: true,
+    });
+    await Effect.runPromise(service.set({ threadId, pullRequestUrl: mrUrl, enabled: false }));
+    expect(gitlab.calls.some(([name]) => name === "cancelAutoMerge")).toBe(true);
+    expect(await h.states()).toEqual([]);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("falls back to merging itself when GitLab refuses native auto-merge", async () => {
+    let current = mergeRequest({
+      headPipeline: { status: "running", jobs: [{ name: "test", status: "pending", url: null }] },
+      detailedMergeStatus: "ci_still_running",
+    });
+    let outcome: GitLabMergeOutcome = "native-unavailable";
+    const gitlab = makeFakeGitLabCli();
+    const service: GitLabCliShape = {
+      ...gitlab.service,
+      getMergeRequest: () => Effect.succeed(current),
+      mergeMergeRequest: (input) =>
+        Effect.sync(() => {
+          gitlab.calls.push(["mergeMergeRequest", input]);
+          return { outcome };
+        }),
+    };
+    const h = await harness({ gitlab: service });
+    const auto = await h.start();
+    const result = await Effect.runPromise(
+      auto.set({ threadId, pullRequestUrl: mrUrl, enabled: true, mergeMethod: "merge" }),
+    );
+    expect(result.state).toMatchObject({
+      mode: "synara",
+      status: "waiting",
+      pullRequestUrl: mrUrl,
+    });
+    expect(gitlab.calls.filter(([name]) => name === "mergeMergeRequest")).toHaveLength(1);
+    // The watcher merges it itself once the pipeline passes, pinned to the head it checked.
+    outcome = "merged";
+    current = mergeRequest();
+    await h.tick();
+    const merges = gitlab.calls.filter(([name]) => name === "mergeMergeRequest");
+    expect(merges.at(-1)?.[1]).toMatchObject({ iid: 7, method: "merge", sha });
+    expect(merges.at(-1)?.[1]).not.toHaveProperty("whenPipelineSucceeds");
+    await expect.poll(() => h.states()).toEqual([]);
+  });
+
+  it("turns a Synara-mode GitLab row off without cancelling anything on GitLab", async () => {
+    const gitlab = makeFakeGitLabCli({
+      mergeRequest: mergeRequest(),
+      mergeOutcome: "native-unavailable",
+    });
+    const h = await harness({ gitlab: gitlab.service });
+    const auto = await h.start();
+    const result = await Effect.runPromise(
+      auto.set({ threadId, pullRequestUrl: mrUrl, enabled: true, mergeMethod: "merge" }),
+    );
+    expect(result.state).toMatchObject({ mode: "synara", status: "waiting" });
+    await Effect.runPromise(auto.set({ threadId, pullRequestUrl: mrUrl, enabled: false }));
+    expect(gitlab.calls.some(([name]) => name === "cancelAutoMerge")).toBe(false);
+    expect(await h.states()).toEqual([]);
+  });
+
+  it("refuses to turn on when GitLab's auto-merge request fails, storing nothing", async () => {
+    const gitlab = makeFakeGitLabCli({ mergeRequest: mergeRequest() });
+    const service: GitLabCliShape = {
+      ...gitlab.service,
+      mergeMergeRequest: (input) =>
+        Effect.suspend(() => {
+          gitlab.calls.push(["mergeMergeRequest", input]);
+          return Effect.fail(
+            new GitLabCliError({
+              operation: "mergeMergeRequest",
+              host: "gitlab.com",
+              detail: "GitLab CLI failed: 500 Internal Server Error",
+              reason: "other",
+            }),
+          );
+        }),
+    };
+    const h = await harness({ gitlab: service });
+    const auto = await h.start();
+    const exit = await Effect.runPromiseExit(
+      auto.set({ threadId, pullRequestUrl: mrUrl, enabled: true, mergeMethod: "merge" }),
+    );
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(await h.states()).toEqual([]);
+  });
+
+  it("words the invalid-URL error for GitLab and GitHub inputs", async () => {
+    const h = await harness({});
+    const auto = await h.start();
+    const message = async (pullRequestUrl: string) =>
+      JSON.stringify(
+        await Effect.runPromiseExit(
+          auto.set({ threadId, pullRequestUrl, enabled: true, mergeMethod: "merge" }),
+        ),
+      );
+    expect(await message("https://gitlab.com/group/-/merge_requests/x")).toContain(
+      "A valid GitLab merge request URL is required.",
+    );
+    expect(await message("https://github.com/acme/app/pull/x")).toContain(
+      "A valid GitHub pull request URL is required.",
+    );
+  });
+
+  it("refuses a merge method the GitLab project does not allow", async () => {
+    const gitlab = makeFakeGitLabCli({
+      mergeRequest: mergeRequest(),
+      settings: { squashOption: "never" },
+      mergeOutcome: "enabled",
+    });
+    const h = await harness({ gitlab: gitlab.service });
+    const auto = await h.start();
+    const exit = await Effect.runPromiseExit(
+      auto.set({ threadId, pullRequestUrl: mrUrl, enabled: true, mergeMethod: "squash" }),
+    );
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(JSON.stringify(exit)).toContain("does not allow the squash merge method");
+    expect(gitlab.calls.some(([name]) => name === "mergeMergeRequest")).toBe(false);
+    expect(await h.states()).toEqual([]);
+  });
+
+  it("merges a Synara-watched merge request itself, pinned to the head", async () => {
+    let current = mergeRequest({
+      headPipeline: { status: "running", jobs: [{ name: "test", status: "pending", url: null }] },
+      detailedMergeStatus: "ci_still_running",
+    });
+    const gitlab = makeFakeGitLabCli();
+    const service: GitLabCliShape = {
+      ...gitlab.service,
+      getMergeRequest: () => Effect.succeed(current),
+    };
+    const h = await harness({
+      gitlab: service,
+      state: row({ pullRequestUrl: mrUrl, mergeMethod: "merge" }),
+    });
+    await h.start();
+    await h.settled();
+    expect(gitlab.calls.some(([name]) => name === "mergeMergeRequest")).toBe(false);
+    current = mergeRequest();
+    await h.tick();
+    const pinned = gitlab.calls.find(([name]) => name === "mergeMergeRequest");
+    expect(pinned?.[1]).toMatchObject({ iid: 7, method: "merge", sha });
+    await expect.poll(() => h.states()).toEqual([]);
+    expect(await h.activitySummaries()).toContain("Auto-merge: MR !7 was merged");
+  });
+
+  it("cancels GitLab's native auto-merge from the stored URL when the checkout is gone", async () => {
+    const selfHostedUrl = "https://code.example.com/group/app/-/merge_requests/7";
+    const gitlab = makeFakeGitLabCli({
+      mergeRequest: mergeRequest({ mergeWhenPipelineSucceeds: true }),
+    });
+    const h = await harness({
+      gitlab: gitlab.service,
+      state: row({ pullRequestUrl: selfHostedUrl, mode: "gitlab" }),
+    });
+    const auto = await h.start();
+    await Effect.runPromise(auto.set({ threadId, pullRequestUrl: selfHostedUrl, enabled: false }));
+    expect(gitlab.calls.find(([name]) => name === "cancelAutoMerge")?.[1]).toMatchObject({
+      host: "code.example.com",
+      projectPath: "group/app",
+      iid: 7,
+    });
+    expect(await h.states()).toEqual([]);
+  });
+
+  it("keeps the row and reports the error when GitLab's cancel fails", async () => {
+    // Native auto-merge is still armed, so the watcher keeps the row too.
+    const gitlab = makeFakeGitLabCli({
+      mergeRequest: mergeRequest({ mergeWhenPipelineSucceeds: true }),
+    });
+    const service: GitLabCliShape = {
+      ...gitlab.service,
+      cancelAutoMerge: () =>
+        Effect.fail(
+          new GitLabCliError({
+            operation: "cancelAutoMerge",
+            host: "gitlab.com",
+            detail: "GitLab is unavailable.",
+            reason: "other",
+          }),
+        ),
+    };
+    const h = await harness({
+      gitlab: service,
+      state: row({ pullRequestUrl: mrUrl, mode: "gitlab" }),
+    });
+    const auto = await h.start();
+    const exit = await Effect.runPromiseExit(
+      auto.set({ threadId, pullRequestUrl: mrUrl, enabled: false }),
+    );
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(JSON.stringify(exit)).toContain("GitLab is unavailable.");
+    expect((await h.states())[0]).toMatchObject({ pullRequestUrl: mrUrl, mode: "gitlab" });
+  });
+
+  it("keeps waiting when GitLab reports the head moved before the merge", async () => {
+    const gitlab = makeFakeGitLabCli({
+      mergeRequest: mergeRequest(),
+      mergeOutcome: "head-changed",
+    });
+    const h = await harness({
+      gitlab: gitlab.service,
+      state: row({ pullRequestUrl: mrUrl }),
+    });
+    await h.start();
+    await h.settled();
+    await expect
+      .poll(() => gitlab.calls.filter(([name]) => name === "mergeMergeRequest").length)
+      .toBeGreaterThanOrEqual(1);
+    expect((await h.states())[0]).toMatchObject({ status: "waiting", lastError: null });
+    expect(await h.activities()).not.toContain("pull-request.auto-merge.paused");
+    expect(GITLAB_HEAD_MOVED_DETAIL).toContain("head commit");
+  });
+
+  it("forgets a native request GitLab dropped, with a GitLab notice", async () => {
+    const gitlab = makeFakeGitLabCli({
+      mergeRequest: mergeRequest({ mergeWhenPipelineSucceeds: false }),
+    });
+    const h = await harness({
+      gitlab: gitlab.service,
+      state: row({ pullRequestUrl: mrUrl, mode: "gitlab" }),
+    });
+    await h.start();
+    await h.settled();
+    await expect.poll(() => h.states()).toEqual([]);
+    expect(await h.activitySummaries()).toContain(
+      "Auto-merge turned off: GitLab no longer has auto-merge on for MR !7",
+    );
   });
 });

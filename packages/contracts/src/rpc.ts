@@ -285,6 +285,8 @@ import {
 } from "./git";
 import {
   PullRequestActionInput,
+  PullRequestMergeCapabilities,
+  PullRequestMergeCapabilitiesInput,
   PullRequestCommentInput,
   PullRequestActionResult,
   PullRequestDetail,
@@ -1300,6 +1302,15 @@ export const WsPullRequestsActionRpc = Rpc.make(WS_METHODS.pullRequestsAction, {
   success: PullRequestActionResult,
   error: PullRequestsRpcError,
 });
+
+export const WsPullRequestsMergeCapabilitiesRpc = Rpc.make(
+  WS_METHODS.pullRequestsMergeCapabilities,
+  {
+    payload: PullRequestMergeCapabilitiesInput,
+    success: PullRequestMergeCapabilities,
+    error: PullRequestsRpcError,
+  },
+);
 
 // Comments reuse the action acknowledgment shape: the mutation is confirmed independently of
 // the follow-up detail refetch that surfaces the new comment.
@@ -2354,6 +2365,7 @@ export type WsFeatureRpc =
   | typeof WsPullRequestsDetailRpc
   | typeof WsPullRequestsDiffRpc
   | typeof WsPullRequestsActionRpc
+  | typeof WsPullRequestsMergeCapabilitiesRpc
   | typeof WsPullRequestsCommentRpc
   | typeof WsPullRequestsSetPinnedRpc
   | typeof WsPullRequestsGetAutoFixRpc
@@ -2554,6 +2566,7 @@ const wsApplicationRpcGroup = RpcGroup.make(
   WsPullRequestsDetailRpc,
   WsPullRequestsDiffRpc,
   WsPullRequestsActionRpc,
+  WsPullRequestsMergeCapabilitiesRpc,
   WsPullRequestsCommentRpc,
   WsPullRequestsSetPinnedRpc,
   WsPullRequestsGetAutoFixRpc,

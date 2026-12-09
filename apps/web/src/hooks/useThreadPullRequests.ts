@@ -66,6 +66,7 @@ export function toThreadPullRequest(
         additions?: number | null | undefined;
         deletions?: number | null | undefined;
         changedFiles?: number | null | undefined;
+        host?: "github" | "gitlab" | undefined;
       },
 ): ThreadPullRequest {
   return {
@@ -80,6 +81,8 @@ export function toThreadPullRequest(
     additions: pr.additions ?? null,
     deletions: pr.deletions ?? null,
     changedFiles: pr.changedFiles ?? null,
+    // Only GitLab links carry a host; GitHub objects keep their exact shape.
+    ...(pr.host ? { host: pr.host } : {}),
   };
 }
 

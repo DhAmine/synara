@@ -6,8 +6,10 @@
 //   provider in a trailing <pull_request_context> block and is parsed back out to render
 //   the same card in the transcript.
 // Layer: Web composer utility
-// Depends on: nothing (kept import-free so both composer state and message display can
-//   consume it without cycles).
+// Depends on: only the shared GitLab URL parser (no app modules, so both composer state and
+//   message display can consume it without cycles).
+
+import { parseGitLabMergeRequestUrl } from "@synara/shared/gitlabRepository";
 
 /** What the card asks the agent to do. Drives the icon and the accessible labels. */
 export const PULL_REQUEST_CONTEXT_SCOPES = [
@@ -139,14 +141,22 @@ export function pullRequestContextDedupKey(
   return `${context.scope}\u0000${context.prNumber}\u0000${context.prUrl}`;
 }
 
+/** "PR #12", "MR !12" for a GitLab merge request link, or "Issue #12". */
 export function pullRequestContextItemLabel(
-  context: Pick<PullRequestContextDraft, "itemKind" | "prNumber">,
+  context: Pick<PullRequestContextDraft, "itemKind" | "prNumber"> &
+    Partial<Pick<PullRequestContextDraft, "prUrl">>,
 ): string {
-  return `${context.itemKind === "issue" ? "Issue" : "PR"} #${context.prNumber}`;
+  if (context.itemKind === "issue") return `Issue #${context.prNumber}`;
+  return parseGitLabMergeRequestUrl(context.prUrl)
+    ? `MR !${context.prNumber}`
+    : `PR #${context.prNumber}`;
 }
 
 export function formatPullRequestContextTitleSeed(
-  contexts: ReadonlyArray<Pick<PullRequestContextDraft, "title" | "prNumber" | "itemKind">>,
+  contexts: ReadonlyArray<
+    Pick<PullRequestContextDraft, "title" | "prNumber" | "itemKind"> &
+      Partial<Pick<PullRequestContextDraft, "prUrl">>
+  >,
 ): string | null {
   const first = contexts[0];
   if (!first) {

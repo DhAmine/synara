@@ -19,6 +19,7 @@ import { ChildThreadsIcon, GitBranchIcon, GlobeIcon, WorktreeIcon, FolderIcon } 
 import type { ProjectAppearance } from "~/lib/projectAppearance";
 import type { providerModelsQueryOptions } from "~/lib/providerDiscoveryReactQuery";
 import { resolveThreadModelSummary } from "~/lib/threadModelSummary";
+import { changeRequestSigil } from "~/lib/changeRequestHost";
 import { cn } from "~/lib/utils";
 import { ProjectSidebarIcon } from "./ProjectSidebarIcon";
 import { ProviderIcon } from "./ProviderIcon";
@@ -310,7 +311,11 @@ function PullRequestRow({
     >
       <PrIcon aria-hidden className={`size-3.5 shrink-0 ${presentation.colorClass}`} />
       <span className="min-w-0 truncate">
-        <span className={presentation.colorClass}>#{pr.number}</span> {pr.title}
+        <span className={presentation.colorClass}>
+          {changeRequestSigil(pr)}
+          {pr.number}
+        </span>{" "}
+        {pr.title}
       </span>
     </a>
   );

@@ -808,6 +808,8 @@ export function createWsNativeApi(): NativeApi {
       diff: (input) => executionRequest(WS_METHODS.pullRequestsDiff, input),
       action: (input) =>
         executionRequest(WS_METHODS.pullRequestsAction, input, { timeoutMs: null }),
+      mergeCapabilities: (input) =>
+        executionRequest(WS_METHODS.pullRequestsMergeCapabilities, input),
       comment: (input) => executionRequest(WS_METHODS.pullRequestsComment, input),
       setPinned: (input) => executionRequest(WS_METHODS.pullRequestsSetPinned, input),
       getAutoFix: (input) => executionRequest(WS_METHODS.pullRequestsGetAutoFix, input),

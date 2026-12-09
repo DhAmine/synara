@@ -133,6 +133,30 @@ describe("GitStatusBroadcasterLive", () => {
     );
   });
 
+  it("keeps the GitLab change-request host when reusing cached remote metadata", async () => {
+    const gitlabStatus: GitStatusResult = { ...baseStatus, changeRequestHost: "gitlab" };
+    const state = {
+      currentDetails: baseDetails,
+      currentStatus: gitlabStatus,
+      detailsCalls: 0,
+      statusCalls: 0,
+    };
+
+    await runBroadcasterTest(
+      state,
+      Effect.gen(function* () {
+        const broadcaster = yield* GitStatusBroadcaster;
+
+        const first = yield* broadcaster.getStatus({ cwd: "/repo" });
+        const second = yield* broadcaster.getStatus({ cwd: "/repo" });
+
+        expect(first).toEqual(gitlabStatus);
+        expect(second).toEqual(gitlabStatus);
+        expect(state.statusCalls).toBe(1);
+      }),
+    );
+  });
+
   it("refreshes the configured PR base while reusing cached remote metadata", async () => {
     const initialStatus = {
       ...baseStatus,

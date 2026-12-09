@@ -4,24 +4,17 @@
 //          GitLab; everything else stays on the GitHub path, where `gh` resolves the repository
 //          from the working directory exactly as before. Remote URLs are untrusted input.
 // Layer: Server change-request logic
-// Exports: makeChangeRequestRepositoryResolver, changeRequestRepositoryFromUrl,
-//          parseGitLabMergeRequestUrl, readBranchRemoteConfig, pushRemoteCandidates,
-//          normalizeRemoteName
+// Exports: makeChangeRequestRepositoryResolver, parseGitLabMergeRequestUrl,
+//          readBranchRemoteConfig, pushRemoteCandidates, normalizeRemoteName
 
-import {
-  parseGitHubRepositoryNameWithOwnerFromPullRequestUrl,
-  parseGitHubRepositoryNameWithOwnerFromRemoteUrl,
-} from "@synara/shared/githubRepository";
-import { isLikelyGitLabHost, parseGitLabRemoteUrl } from "@synara/shared/gitlabRepository";
+import { parseGitHubRepositoryNameWithOwnerFromRemoteUrl } from "@synara/shared/githubRepository";
+import { parseGitLabMergeRequestUrl, parseGitLabRemoteUrl } from "@synara/shared/gitlabRepository";
 import { Effect } from "effect";
 
 import { resolveGitLabProject } from "../githubInbox/gitlabInboxIssues.ts";
 import type { GitCoreShape } from "../git/Services/GitCore.ts";
 import { makeKeyedSingleFlightCache } from "../pullRequests/KeyedSingleFlightCache.ts";
-import type {
-  ChangeRequestReference,
-  ChangeRequestRepository,
-} from "./Services/ChangeRequestHost.ts";
+import type { ChangeRequestRepository } from "./Services/ChangeRequestHost.ts";
 
 const HOST_CACHE_MAX_ENTRIES = 256;
 /** Remote URLs rarely change; the cache mainly saves a `glab auth status` per status poll. */
@@ -251,49 +244,5 @@ export const makeChangeRequestRepositoryResolver = (dependencies: {
     return { resolveRepository, findGitLabRemote };
   });
 
-/** A GitLab merge request web URL: `https://<host>/<group/…/project>/-/merge_requests/<iid>`. */
-export function parseGitLabMergeRequestUrl(
-  url: string | null | undefined,
-): { readonly host: string; readonly projectPath: string; readonly iid: number } | null {
-  const match = /^(https?:\/\/[^/\s?#]+\/.+?)\/-\/merge_requests\/(\d+)(?:[/?#].*)?$/i.exec(
-    url?.trim() ?? "",
-  );
-  if (!match?.[1] || !match[2]) return null;
-  const project = parseGitLabRemoteUrl(match[1]);
-  const iid = Number(match[2]);
-  if (!project || !Number.isSafeInteger(iid) || iid <= 0) return null;
-  return { host: project.host, projectPath: project.path, iid };
-}
-
-/**
- * For callers that only have a stored change request URL (Auto-merge rows). A GitLab merge
- * request URL on a GitLab host becomes the GitLab repository and its iid; anything else stays a
- * GitHub reference passed to `gh` as is, which is today's path.
- */
-export function changeRequestRepositoryFromUrl(
-  url: string,
-  cwd: string,
-): { readonly repository: ChangeRequestRepository; readonly reference: ChangeRequestReference } {
-  const gitlab = parseGitLabMergeRequestUrl(url);
-  if (gitlab && isLikelyGitLabHost(gitlab.host)) {
-    return {
-      repository: {
-        host: "gitlab",
-        gitlabHost: gitlab.host,
-        projectPath: gitlab.projectPath,
-        cwd,
-        remoteName: null,
-      },
-      reference: gitlab.iid,
-    };
-  }
-  return {
-    repository: {
-      host: "github",
-      nameWithOwner: parseGitHubRepositoryNameWithOwnerFromPullRequestUrl(url),
-      cwd,
-      remoteName: null,
-    },
-    reference: url,
-  };
-}
+// Shared with the web, which matches stored Auto-merge / Auto-fix rows to the same merge request.
+export { parseGitLabMergeRequestUrl };

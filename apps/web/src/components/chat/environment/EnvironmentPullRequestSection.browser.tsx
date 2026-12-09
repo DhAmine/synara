@@ -34,6 +34,7 @@ const {
   getPullRequestSnapshot,
   getPullRequestDetail,
   runPullRequestAction,
+  getMergeCapabilities,
   getAutoFix,
   setAutoFix,
   getAutoMerge,
@@ -50,6 +51,7 @@ const {
   setAutoMerge: vi.fn<NativeApi["pullRequests"]["setAutoMerge"]>(),
   getSettings: vi.fn<NativeApi["server"]["getSettings"]>(),
   runPullRequestAction: vi.fn<NativeApi["pullRequests"]["action"]>(),
+  getMergeCapabilities: vi.fn<NativeApi["pullRequests"]["mergeCapabilities"]>(),
   dispatchCommand: vi.fn<NativeApi["orchestration"]["dispatchCommand"]>(),
 }));
 
@@ -62,6 +64,7 @@ vi.mock("~/nativeApi", () => ({
     pullRequests: {
       detail: getPullRequestDetail,
       action: runPullRequestAction,
+      mergeCapabilities: getMergeCapabilities,
       getAutoFix,
       setAutoFix,
       getAutoMerge,
@@ -553,6 +556,7 @@ describe("EnvironmentPullRequestSection thread links", () => {
     dispatchCommand.mockReset();
     runPullRequestAction.mockReset();
     getPullRequestDetail.mockReset();
+    getMergeCapabilities.mockReset();
     useStore.setState((state) => {
       const { [threadId]: _removed, ...threadShellById } = state.threadShellById ?? {};
       return { threadShellById };
@@ -711,6 +715,78 @@ describe("EnvironmentPullRequestSection thread links", () => {
         [{ threadId, pullRequestUrl: pullRequest.url, enabled: true, mergeMethod: "squash" }],
       ]);
     await expect.element(row).toHaveTextContent("On");
+  });
+
+  it("merges a GitLab merge request with the methods its project allows", async () => {
+    const projectId = ProjectId.makeUnsafe("gitlab-project");
+    const mergeRequest = {
+      ...pullRequest,
+      number: 7,
+      title: "Ship the GitLab panel",
+      url: "https://gitlab.com/acme/sub/app/-/merge_requests/7",
+      mergeability: "mergeable",
+      host: "gitlab",
+    } satisfies GitResolvedPullRequest;
+    const queryClient = new QueryClient();
+    queryClients.add(queryClient);
+    queryClient.setQueryData(gitQueryKeys.status(cwd), {
+      branch: mergeRequest.headBranch,
+      hasWorkingTreeChanges: false,
+      workingTree: { files: [], insertions: 0, deletions: 0 },
+      hasUpstream: true,
+      upstreamBranch: `origin/${mergeRequest.headBranch}`,
+      aheadCount: 0,
+      behindCount: 0,
+      pr: mergeRequest,
+    } satisfies GitStatusResult);
+    queryClient.setQueryData(
+      gitPullRequestSnapshotQueryOptions({ cwd, reference: mergeRequest.url, enabled: true })
+        .queryKey,
+      {
+        pullRequest: mergeRequest,
+        checks: [],
+        comments: [],
+        commentsTruncated: false,
+        commentsError: null,
+      } satisfies GitPullRequestSnapshotResult,
+    );
+    getMergeCapabilities.mockResolvedValue({
+      merge: true,
+      squash: true,
+      rebase: false,
+      deleteBranchOnMerge: false,
+    });
+    runPullRequestAction.mockReturnValue(new Promise(() => {}));
+    await render(section(queryClient, vi.fn(), { projectId }));
+
+    await page.getByText("!7 Ship the GitLab panel", { exact: true }).click();
+    await expect.element(page.getByRole("menuitem", { name: "View MR" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Open in GitLab" })).toBeVisible();
+    await page.getByRole("menuitem", { name: /^Merge/ }).hover();
+    await expect.element(page.getByRole("menuitem", { name: "Merge commit" })).toBeVisible();
+    await expect
+      .element(page.getByText("Rebase and merge", { exact: true }))
+      .not.toBeInTheDocument();
+    await page.getByRole("menuitem", { name: "Merge commit" }).click();
+    await expect.element(page.getByText("Merge merge request?", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Merge", exact: true }).click();
+
+    await expect.poll(() => runPullRequestAction.mock.calls.length).toBe(1);
+    expect(runPullRequestAction).toHaveBeenCalledWith({
+      projectId,
+      repository: "gitlab.com/acme/sub/app",
+      number: 7,
+      action: "merge",
+      mergeMethod: "merge",
+      threadId,
+    });
+    expect(getMergeCapabilities).toHaveBeenCalledWith({
+      projectId,
+      repository: "gitlab.com/acme/sub/app",
+      threadId,
+    });
+    // The GitHub detail (and its Pull Requests pane) stay GitHub-only.
+    expect(getPullRequestDetail).not.toHaveBeenCalled();
   });
 
   it("offers to link a PR when the thread has none", async () => {

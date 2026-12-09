@@ -1245,3 +1245,162 @@ describe("shouldOfferCreateBranchPrompt", () => {
     assert.equal(shouldOfferCreateBranchPrompt(input), expected);
   });
 });
+
+describe("merge request wording", () => {
+  const context = {
+    isBusy: false,
+    isDefaultBranch: false,
+    hasOriginRemote: true,
+    defaultBranchName: "main",
+  };
+  const aheadStatus = (pr: GitStatusResult["pr"]) => status({ aheadCount: 1, pr });
+
+  it("says merge request when the branch's change request is on GitLab", () => {
+    const merged = aheadStatus(statusPr({ state: "merged", host: "gitlab" }));
+    const open = aheadStatus(statusPr({ host: "gitlab" }));
+    assert.equal(
+      buildMenuItems(merged, false).find((item) => item.id === "pr")?.label,
+      "Create merge request",
+    );
+    // The menu keeps one "Create" label whether it creates or opens, as it does for GitHub.
+    assert.equal(
+      buildMenuItems(open, false).find((item) => item.id === "pr")?.label,
+      "Create merge request",
+    );
+    assert.equal(
+      commitDialogActionsById({
+        context: { ...context, gitStatus: merged },
+        hasFileSelection: true,
+      }).create_pr?.label,
+      "Create merge request",
+    );
+    assert.equal(
+      commitDialogActionsById({ context: { ...context, gitStatus: open }, hasFileSelection: true })
+        .create_pr?.label,
+      "View merge request",
+    );
+  });
+
+  it("says merge request for a GitLab project before the branch has one", () => {
+    const fresh = status({ aheadCount: 1, changeRequestHost: "gitlab" });
+    assert.equal(
+      buildMenuItems(fresh, false).find((item) => item.id === "pr")?.label,
+      "Create merge request",
+    );
+    assert.equal(
+      commitDialogActionsById({ context: { ...context, gitStatus: fresh }, hasFileSelection: true })
+        .create_pr?.label,
+      "Create merge request",
+    );
+  });
+
+  it("says MR on the quick button for GitLab and keeps the GitHub labels", () => {
+    const quick = (gitStatus: GitStatusResult) => resolveQuickAction(gitStatus, false).label;
+    const gitlab = { changeRequestHost: "gitlab" } as const;
+    assert.equal(quick(status({ ...gitlab, aheadCount: 1 })), "Push & create MR");
+    assert.equal(
+      quick(status({ ...gitlab, aheadCount: 1, hasUpstream: false })),
+      "Push & create MR",
+    );
+    assert.equal(quick(status({ ...gitlab, hasWorkingTreeChanges: true })), "Commit, push & MR");
+    assert.equal(quick(status({ pr: statusPr({ host: "gitlab" }) })), "View MR");
+    assert.equal(quick(status({ aheadCount: 1 })), "Push & create PR");
+    assert.equal(quick(status({ hasWorkingTreeChanges: true })), "Commit, push & PR");
+    assert.equal(quick(status({ pr: statusPr() })), "View PR");
+  });
+
+  it("names merge requests in the create progress and result toasts", () => {
+    assert.deepEqual(
+      buildGitActionProgressStages({
+        action: "create_pr",
+        hasCustomCommitMessage: false,
+        hasWorkingTreeChanges: false,
+        shouldPushBeforePr: true,
+        mergeRequest: true,
+      }),
+      ["Pushing...", "Creating merge request..."],
+    );
+    assert.deepEqual(
+      buildGitActionProgressStages({
+        action: "commit_push_pr",
+        hasCustomCommitMessage: true,
+        hasWorkingTreeChanges: true,
+        mergeRequest: true,
+      }).at(-1),
+      "Creating merge request...",
+    );
+    const result = {
+      action: "create_pr",
+      branch: { status: "skipped_not_requested" },
+      commit: { status: "skipped_not_requested" },
+      push: { status: "skipped_not_requested" },
+      pr: {
+        status: "created",
+        url: "https://gitlab.com/acme/app/-/merge_requests/7",
+        number: 7,
+        title: "Ship it",
+      },
+    } as unknown as Parameters<typeof summarizeGitResult>[0];
+    assert.deepEqual(summarizeGitResult(result), {
+      title: "Created merge request !7",
+      description: "Ship it",
+    });
+    assert.equal(
+      summarizeGitResult({ ...result, pr: { ...result.pr, status: "opened_existing" } }).title,
+      "Opened merge request !7",
+    );
+  });
+
+  it("keeps the GitHub progress and result toasts byte-identical", () => {
+    assert.deepEqual(
+      buildGitActionProgressStages({
+        action: "create_pr",
+        hasCustomCommitMessage: false,
+        hasWorkingTreeChanges: false,
+        shouldPushBeforePr: true,
+      }),
+      ["Pushing...", "Creating PR..."],
+    );
+    const result = {
+      action: "create_pr",
+      branch: { status: "skipped_not_requested" },
+      commit: { status: "skipped_not_requested" },
+      push: { status: "skipped_not_requested" },
+      pr: {
+        status: "created",
+        url: "https://github.com/acme/app/pull/7",
+        number: 7,
+        title: "Ship it",
+      },
+    } as unknown as Parameters<typeof summarizeGitResult>[0];
+    assert.deepEqual(summarizeGitResult(result), {
+      title: "Created PR #7",
+      description: "Ship it",
+    });
+    assert.equal(
+      summarizeGitResult({ ...result, pr: { ...result.pr, status: "opened_existing" } }).title,
+      "Opened PR #7",
+    );
+    assert.equal(
+      buildMenuItems(status({ aheadCount: 1 }), false).find((item) => item.id === "pr")?.label,
+      "Create PR",
+    );
+  });
+
+  it("keeps the GitHub labels byte-identical", () => {
+    const open = aheadStatus(statusPr({ host: "github" }));
+    const none = aheadStatus(null);
+    assert.equal(buildMenuItems(open, false).find((item) => item.id === "pr")?.label, "Create PR");
+    assert.equal(buildMenuItems(none, false).find((item) => item.id === "pr")?.label, "Create PR");
+    assert.equal(
+      commitDialogActionsById({ context: { ...context, gitStatus: open }, hasFileSelection: true })
+        .create_pr?.label,
+      "View PR",
+    );
+    assert.equal(
+      commitDialogActionsById({ context: { ...context, gitStatus: none }, hasFileSelection: true })
+        .create_pr?.label,
+      "Create PR",
+    );
+  });
+});

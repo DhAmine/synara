@@ -86,6 +86,7 @@ export function splitRemoteStatus(status: GitStatusResult): GitStatusRemoteResul
     aheadCount: status.aheadCount,
     behindCount: status.behindCount,
     pr: status.pr,
+    ...(status.changeRequestHost ? { changeRequestHost: status.changeRequestHost } : {}),
   };
 }
 
@@ -100,6 +101,9 @@ export function splitRemoteStatusDetails(
     aheadCount: status.aheadCount,
     behindCount: status.behindCount,
     pr: cachedRemote?.pr ?? null,
+    ...(cachedRemote?.changeRequestHost
+      ? { changeRequestHost: cachedRemote.changeRequestHost }
+      : {}),
   };
 }
 

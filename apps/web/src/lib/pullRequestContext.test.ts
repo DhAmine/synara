@@ -134,4 +134,11 @@ describe("issue cards", () => {
     expect(formatPullRequestContextTitleSeed([issueCard])).toBe("#42 Crash on launch on Issue #42");
     expect(formatPullRequestContextTitleSeed([issueCard, makeCard()])).toBe("Issue #42");
   });
+
+  it("titles a GitLab merge request card MR !N and keeps PR #N for GitHub", () => {
+    const mergeRequest = makeCard({ prUrl: "https://gitlab.com/acme/app/-/merge_requests/321" });
+    expect(formatPullRequestContextTitleSeed([mergeRequest])).toBe("1 failing check on MR !321");
+    expect(formatPullRequestContextTitleSeed([mergeRequest, makeCard()])).toBe("MR !321");
+    expect(formatPullRequestContextTitleSeed([makeCard()])).toBe("1 failing check on PR #321");
+  });
 });

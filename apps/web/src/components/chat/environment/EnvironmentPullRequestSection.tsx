@@ -7,6 +7,8 @@
 //          (draft / ready / close / reopen), Add to chat, and Link / Unlink. Copy link and
 //          Open in GitHub ride on the View PR row. The thread's other linked PRs follow as
 //          compact rows; a thread without any PR offers a single "Link pull request" row.
+//          A GitLab merge request gets merge request wording, opens its web page instead of
+//          the GitHub-only Pull Requests pane, and offers Merge / Auto-merge only.
 // Layer: Environment panel section
 // Depends on: git status/PR-snapshot React Query helpers, the pull request action mutation,
 //             and the shared Environment row skin.
@@ -16,6 +18,7 @@ import type {
   GitPullRequestComment,
   OrchestrationThreadPullRequest,
   OrchestrationThreadPullRequestLink,
+  ChangeRequestHostKind,
   ProjectId,
   PullRequestAction,
   PullRequestDetailInput,
@@ -80,6 +83,7 @@ import {
   CircleCheckIcon,
   DiffIcon,
   GitHubMarkIcon,
+  GitLabMarkIcon,
   GitMergeConflictIcon,
   GitMergeIcon,
   GitPullRequestClosedIcon,
@@ -99,6 +103,7 @@ import {
   pullRequestAutoFixQueryOptions,
   pullRequestAutoMergeQueryOptions,
   pullRequestDetailQueryOptions,
+  pullRequestMergeCapabilitiesQueryOptions,
   pullRequestSetAutoFixMutationOptions,
   pullRequestSetAutoMergeMutationOptions,
 } from "~/lib/pullRequestReactQuery";
@@ -119,12 +124,17 @@ import {
 } from "./EnvironmentRow";
 import {
   buildPullRequestContextCard,
+  changeRequestHostOf,
+  changeRequestLabel,
+  changeRequestTitle,
   describePullRequestAutoFix,
   describePullRequestAutoMerge,
   describePullRequestComment,
   findPullRequestAutoFixState,
   findPullRequestAutoMergeState,
+  gitlabMergeRequestActionInput,
   pullRequestStatusNotice,
+  resolvePullRequestOpenTarget,
   type PullRequestStatusSnapshot,
   PULL_REQUEST_CHECK_STATUS_LABELS,
   PULL_REQUEST_CHECKS_TONE_TEXT_CLASS,
@@ -143,6 +153,7 @@ const EMPTY_PULL_REQUEST_LINKS: ReadonlyArray<OrchestrationThreadPullRequestLink
 function PullRequestAutoFixToggle(props: {
   threadId: ThreadId;
   url: string;
+  host?: ChangeRequestHostKind;
   state: PullRequestAutoFixState | null;
   disabled: boolean;
   number?: number;
@@ -171,7 +182,7 @@ function PullRequestAutoFixToggle(props: {
       },
     );
 
-  const display = describePullRequestAutoFix(props.state);
+  const display = describePullRequestAutoFix(props.state, props.host);
   const onCheckedChange = (checked: boolean) =>
     setAutoFix(props.threadId, checked, props.state?.pullRequestUrl ?? props.url);
   const disabled = props.disabled || autoFixMutation.isPending;
@@ -393,6 +404,7 @@ function MenuRowLabel({
 function PullRequestAutoMergeMenu(props: {
   threadId: ThreadId;
   url: string;
+  host: ChangeRequestHostKind;
   state: PullRequestAutoMergeState | null;
   allowedMethods: ReadonlyArray<PullRequestMergeMethod>;
   /** Why the row is unavailable (draft, methods still loading), or null. */
@@ -401,7 +413,8 @@ function PullRequestAutoMergeMenu(props: {
 }) {
   const queryClient = useQueryClient();
   const mutation = useMutation(pullRequestSetAutoMergeMutationOptions(queryClient));
-  const display = describePullRequestAutoMerge(props.state);
+  const { t } = useTranslation();
+  const display = describePullRequestAutoMerge(props.state, props.host);
   const select = (value: string) => {
     const method = props.allowedMethods.find((candidate) => candidate === value);
     if (!method && props.state === null) return;
@@ -418,7 +431,7 @@ function PullRequestAutoMergeMenu(props: {
             toastManager.add({
               type: "success",
               timeout: DEFAULT_TOAST_TIMEOUT_MS,
-              title: "Pull request merged",
+              title: props.host === "gitlab" ? t("git:mergeRequestMerged") : "Pull request merged",
             });
           }
         },
@@ -560,6 +573,8 @@ export function EnvironmentPullRequestSection({
   // also settles, prefer it over a cached open snapshot whose polling is now disabled.
   const livePr = snapshotQuery.data?.pullRequest ?? null;
   const displayPr = pr?.state === "open" ? (livePr ?? pr) : pr;
+  const host = changeRequestHostOf(displayPr);
+  const isMergeRequest = host === "gitlab";
 
   const pullRequestRepository = displayPr
     ? parseGitHubRepositoryNameWithOwnerFromPullRequestUrl(displayPr.url)
@@ -583,14 +598,34 @@ export function EnvironmentPullRequestSection({
     ...pullRequestDetailQueryOptions(actionInput, { pollingEnabled: false }),
     enabled: actionInput !== null && (menuOpen || (enabled && autoFixAvailable)),
   });
+  // A GitLab merge request only gets Merge (and Auto-merge): the server checks its `host/path`
+  // against the project's GitLab remote and reads allowed methods without the GitHub detail.
+  const gitlabMergeInput =
+    displayPr && isMergeRequest && projectId
+      ? gitlabMergeRequestActionInput(displayPr.url, projectId)
+      : null;
+  const mergeInput = actionInput ?? gitlabMergeInput;
+  const mergeCapabilitiesQuery = useQuery(
+    pullRequestMergeCapabilitiesQueryOptions(
+      gitlabMergeInput
+        ? {
+            projectId: gitlabMergeInput.projectId,
+            repository: gitlabMergeInput.repository,
+            // The server matches the GitLab project against this chat's checkout remotes.
+            ...(activeThreadId ? { threadId: activeThreadId } : {}),
+          }
+        : null,
+      menuOpen,
+    ),
+  );
   const actionMutation = useMutation(pullRequestActionMutationOptions(queryClient));
 
   const autoFixQuery = useQuery(
     pullRequestAutoFixQueryOptions(activeThreadId, enabled && autoFixAvailable),
   );
-  // Auto-merge goes through the same GitHub-backed actions as Merge, so it needs `actionInput`.
+  // Auto-merge goes through the same actions as Merge, so it needs the merge input.
   const autoMergeAvailable =
-    activeThreadId !== null && displayPr?.state === "open" && actionInput !== null;
+    activeThreadId !== null && displayPr?.state === "open" && mergeInput !== null;
   const autoMergeQuery = useQuery(
     pullRequestAutoMergeQueryOptions(activeThreadId, enabled && autoMergeAvailable),
   );
@@ -603,7 +638,7 @@ export function EnvironmentPullRequestSection({
           mergeability: displayPr.mergeability ?? null,
         }
       : null,
-    displayPr ? `PR #${displayPr.number}` : "",
+    displayPr ? changeRequestLabel(host, displayPr.number) : "",
   );
 
   const linkPullRequest = async (pullRequest: OrchestrationThreadPullRequest) => {
@@ -724,35 +759,49 @@ export function EnvironmentPullRequestSection({
   const StateIcon = PR_STATE_PRESENTATION_ICONS[statePresentation.iconKind];
 
   const openPullRequest = (initialTab: "summary" | "code" = "summary") => {
-    if (activeThreadId && actionInput) {
+    const target = resolvePullRequestOpenTarget({
+      url: displayPr.url,
+      host,
+      tab: initialTab,
+      paneRepository: activeThreadId && actionInput ? actionInput.repository : null,
+    });
+    if (activeThreadId && actionInput && target.kind === "pane") {
       openPane(activeThreadId, {
         kind: "pullRequest",
         pullRequestProjectId: actionInput.projectId,
-        pullRequestRepository: actionInput.repository,
+        pullRequestRepository: target.repository,
         pullRequestNumber: displayPr.number,
         pullRequestInitialTab: initialTab,
       });
-    } else {
-      onOpenUrl(initialTab === "code" ? `${displayPr.url}/files` : displayPr.url);
+    } else if (target.kind === "url") {
+      onOpenUrl(target.url);
     }
     onClose();
   };
 
-  // Linked PRs from the project's repositories open in the PR pane; others open on GitHub.
-  const openLinkedPullRequest = (target: { url: string; number: number }) => {
-    const repository = parseGitHubRepositoryNameWithOwnerFromPullRequestUrl(target.url);
+  // Linked PRs from the project's repositories open in the PR pane; others (and GitLab merge
+  // requests) open their web page.
+  const openLinkedPullRequest = (linked: OrchestrationThreadPullRequest) => {
+    const repository = parseGitHubRepositoryNameWithOwnerFromPullRequestUrl(linked.url);
     const ownedRepository = configuredRepositories.find(
       (candidate) => candidate.nameWithOwner.toLowerCase() === repository?.toLowerCase(),
     );
-    if (activeThreadId && projectId && ownedRepository) {
+    const target = resolvePullRequestOpenTarget({
+      url: linked.url,
+      host: changeRequestHostOf(linked),
+      tab: "summary",
+      paneRepository:
+        activeThreadId && projectId && ownedRepository ? ownedRepository.nameWithOwner : null,
+    });
+    if (activeThreadId && projectId && target.kind === "pane") {
       openPane(activeThreadId, {
         kind: "pullRequest",
         pullRequestProjectId: projectId,
-        pullRequestRepository: ownedRepository.nameWithOwner,
-        pullRequestNumber: target.number,
+        pullRequestRepository: target.repository,
+        pullRequestNumber: linked.number,
         pullRequestInitialTab: "summary",
       });
-    } else {
+    } else if (target.kind === "url") {
       onOpenUrl(target.url);
     }
     onClose();
@@ -764,7 +813,7 @@ export function EnvironmentPullRequestSection({
       .catch((error: unknown) => {
         toastManager.add({
           type: "error",
-          title: t("git:couldNotOpenGitHub"),
+          title: isMergeRequest ? t("git:couldNotOpenGitLab") : t("git:couldNotOpenGitHub"),
           description: error instanceof Error ? error.message : t("git:theLinkCouldNotBeOpened"),
         });
       });
@@ -793,23 +842,29 @@ export function EnvironmentPullRequestSection({
   };
 
   const runAction = (action: PullRequestAction, method?: PullRequestMergeMethod) => {
-    if (!actionInput || actionMutation.isPending) {
+    // GitLab merge requests only merge; every other action needs the GitHub input.
+    const input = action === "merge" ? mergeInput : actionInput;
+    if (!input || actionMutation.isPending) {
       return;
     }
     const toastId = toastManager.add({
       type: "loading",
       title:
         action === "merge"
-          ? MERGE_PENDING_TITLES[method ?? "merge"]
+          ? isMergeRequest && (method ?? "merge") === "merge"
+            ? t("git:mergingMergeRequest")
+            : MERGE_PENDING_TITLES[method ?? "merge"]
           : ACTION_PENDING_TITLES[action],
       timeout: 0,
     });
     void actionMutation
       .mutateAsync({
-        ...actionInput,
+        ...input,
         action,
         ...(method ? { mergeMethod: method } : {}),
-        ...(action === "reopen" && activeThreadId && displayPrIsLinked
+        // A GitLab merge also names the chat, whose checkout the server matches the project to.
+        ...(activeThreadId &&
+        ((action === "reopen" && displayPrIsLinked) || (action === "merge" && isMergeRequest))
           ? { threadId: activeThreadId }
           : {}),
       })
@@ -820,15 +875,27 @@ export function EnvironmentPullRequestSection({
           title:
             action === "merge" && result.mergeOutcome === "enqueued"
               ? t("git:pullRequestAddedToMergeQueue")
-              : ACTION_SUCCESS_TITLES[action],
+              : isMergeRequest
+                ? // GitLab answers null when it only set the merge request to merge later.
+                  result.mergeOutcome === "merged"
+                  ? t("git:mergeRequestMerged")
+                  : t("git:mergeRequestSetToMerge")
+                : ACTION_SUCCESS_TITLES[action],
         });
       })
       .catch((error: unknown) => {
         toastManager.update(toastId, {
           type: "error",
           timeout: DEFAULT_TOAST_TIMEOUT_MS,
-          title: t("git:pullRequestActionFailed"),
-          description: error instanceof Error ? error.message : t("git:gitHubCLIActionFailed"),
+          title: isMergeRequest
+            ? t("git:mergeRequestActionFailed")
+            : t("git:pullRequestActionFailed"),
+          description:
+            error instanceof Error
+              ? error.message
+              : isMergeRequest
+                ? t("git:gitLabCLIActionFailed")
+                : t("git:gitHubCLIActionFailed"),
         });
       });
   };
@@ -839,12 +906,18 @@ export function EnvironmentPullRequestSection({
   // Merge is gated on the detail query: the git snapshot knows nothing about allowed merge
   // methods, stack state, or review blockers, so offering Merge before detail resolves could
   // send an action GitHub rejects. Until then the entry stays disabled with a status hint.
-  const allowedMergeMethods: PullRequestMergeMethod[] = detail
-    ? (["merge", "squash", "rebase"] as const).filter((method) => detail.mergeCapabilities[method])
+  // A GitLab merge request has no detail; its allowed methods come from their own query.
+  const gitlabMergeCapabilities = isMergeRequest ? (mergeCapabilitiesQuery.data ?? null) : null;
+  const mergeCapabilities = detail?.mergeCapabilities ?? gitlabMergeCapabilities;
+  const mergeCapabilitiesQueryState = isMergeRequest ? mergeCapabilitiesQuery : detailQuery;
+  const allowedMergeMethods: PullRequestMergeMethod[] = mergeCapabilities
+    ? (["merge", "squash", "rebase"] as const).filter((method) => mergeCapabilities[method])
     : [];
   // Local snapshot facts first (draft, conflicts) so the reason shows before detail loads.
   const mergeBlocker = displayPr.isDraft
-    ? "Mark the pull request ready for review before merging"
+    ? isMergeRequest
+      ? t("git:markMergeRequestReadyBeforeMerging")
+      : "Mark the pull request ready for review before merging"
     : displayPr.mergeability === "conflicting"
       ? "Resolve merge conflicts before merging"
       : detail
@@ -852,9 +925,15 @@ export function EnvironmentPullRequestSection({
           (allowedMergeMethods.length === 0
             ? "No merge method is allowed for this repository"
             : null))
-        : null;
+        : gitlabMergeCapabilities && allowedMergeMethods.length === 0
+          ? "No merge method is allowed for this repository"
+          : null;
   const mergeDetailStatus: "ready" | "loading" | "error" =
-    mergeBlocker !== null || detail ? "ready" : detailQuery.isError ? "error" : "loading";
+    mergeBlocker !== null || mergeCapabilities
+      ? "ready"
+      : mergeCapabilitiesQueryState.isError
+        ? "error"
+        : "loading";
   const mergeDisabled = actionPending || mergeBlocker !== null || mergeDetailStatus !== "ready";
   const mergeTrailing =
     mergeBlocker !== null
@@ -865,6 +944,7 @@ export function EnvironmentPullRequestSection({
           ? "Unavailable"
           : null;
   const canRunActions = actionInput !== null && settledState === null;
+  const canMerge = mergeInput !== null && settledState === null;
   const canReopen = actionInput !== null && settledState === "closed";
   const repairDisabled = loading || failed || !activeThreadId || repairs.total === 0;
   const stateLabel = settledState
@@ -893,7 +973,9 @@ export function EnvironmentPullRequestSection({
     checksToneIcon(checksSummary.tone)
   );
   const rowTitle = settledState
-    ? t("git:onGitHub", { value0: stateLabel })
+    ? isMergeRequest
+      ? t("git:onGitLab", { value0: stateLabel })
+      : t("git:onGitHub", { value0: stateLabel })
     : loading
       ? t("git:loadingChecksAndComments")
       : failed
@@ -904,8 +986,12 @@ export function EnvironmentPullRequestSection({
     <EnvironmentLabeledSection
       label={
         stackRows.length > 0 || otherLinkedPullRequests.length > 0
-          ? t("git:pullRequests")
-          : t("git:general_environmentPullRequest")
+          ? isMergeRequest
+            ? t("git:mergeRequests")
+            : t("git:pullRequests")
+          : isMergeRequest
+            ? t("git:general_environmentMergeRequest")
+            : t("git:general_environmentPullRequest")
       }
     >
       <Menu open={menuOpen} onOpenChange={setMenuOpen} keepOpenOnSubmenuInteraction>
@@ -921,12 +1007,7 @@ export function EnvironmentPullRequestSection({
             }
             label={
               <span className="flex min-w-0 items-center gap-1.5">
-                <span className="truncate">
-                  {t("git:symbol", {
-                    value0: displayPr.number,
-                    value1: displayPr.title,
-                  })}
-                </span>
+                <span className="truncate">{changeRequestTitle(displayPr)}</span>
               </span>
             }
             trailing={
@@ -954,7 +1035,7 @@ export function EnvironmentPullRequestSection({
             <MenuItem className="min-w-0 flex-1" onClick={() => openPullRequest()}>
               <MenuRowLabel
                 icon={<PageTextIcon className={MENU_ICON_CLASS_NAME} aria-hidden />}
-                label={t("git:viewPR")}
+                label={isMergeRequest ? t("git:viewMR") : t("git:viewPR")}
               />
             </MenuItem>
             <MenuItem
@@ -966,12 +1047,16 @@ export function EnvironmentPullRequestSection({
               <LinkIcon className={MENU_ICON_CLASS_NAME} aria-hidden />
             </MenuItem>
             <MenuItem
-              aria-label={t("git:openInGitHub")}
-              title={t("git:openInGitHub")}
+              aria-label={isMergeRequest ? t("workspace:openInGitLab") : t("git:openInGitHub")}
+              title={isMergeRequest ? t("workspace:openInGitLab") : t("git:openInGitHub")}
               className={MENU_INLINE_ACTION_CLASS_NAME}
               onClick={openInGitHub}
             >
-              <GitHubMarkIcon className={MENU_ICON_CLASS_NAME} aria-hidden />
+              {isMergeRequest ? (
+                <GitLabMarkIcon className={MENU_ICON_CLASS_NAME} aria-hidden />
+              ) : (
+                <GitHubMarkIcon className={MENU_ICON_CLASS_NAME} aria-hidden />
+              )}
             </MenuItem>
           </div>
           <MenuItem onClick={() => openPullRequest("code")}>
@@ -1009,7 +1094,13 @@ export function EnvironmentPullRequestSection({
                       />
                     </MenuItem>
                   ) : checks.length === 0 ? (
-                    <MenuPlaceholder text="No checks reported for this PR." />
+                    <MenuPlaceholder
+                      text={
+                        isMergeRequest
+                          ? t("git:noChecksReportedForThisMR")
+                          : "No checks reported for this PR."
+                      }
+                    />
                   ) : (
                     <div className="flex max-h-64 flex-col gap-0.5 overflow-y-auto [&>*]:shrink-0">
                       {withStableCheckKeys(checks).map(({ key, check }) => (
@@ -1142,18 +1233,21 @@ export function EnvironmentPullRequestSection({
                 <PullRequestAutoFixToggle
                   threadId={activeThreadId}
                   url={displayPr.url}
+                  host={host}
                   state={autoFixState}
                   disabled={autoFixQuery.isPending}
                 />
               ) : null}
 
-              {canRunActions ? (
+              {canMerge ? (
                 <MenuSub keepOpenOnFocusOut>
                   <MenuSubTrigger
                     disabled={mergeDisabled}
                     title={
                       mergeBlocker ??
-                      (detailQuery.error instanceof Error ? detailQuery.error.message : undefined)
+                      (mergeCapabilitiesQueryState.error instanceof Error
+                        ? mergeCapabilitiesQueryState.error.message
+                        : undefined)
                     }
                   >
                     <MenuRowLabel
@@ -1184,22 +1278,25 @@ export function EnvironmentPullRequestSection({
 
               {/* Opt-in: GitHub's native auto-merge, or the server merges once the PR is
                   ready when the repository has none. Off stays reachable while it is on. */}
-              {canRunActions && autoMergeAvailable && activeThreadId ? (
+              {canMerge && autoMergeAvailable && activeThreadId ? (
                 <PullRequestAutoMergeMenu
                   threadId={activeThreadId}
                   url={displayPr.url}
+                  host={host}
                   state={autoMergeState}
                   allowedMethods={allowedMergeMethods}
                   unavailableReason={
                     autoMergeState !== null
                       ? null
                       : displayPr.isDraft
-                        ? "Mark the pull request ready for review before turning on Auto-merge"
-                        : detail
+                        ? isMergeRequest
+                          ? t("git:markMergeRequestReadyBeforeAutoMerge")
+                          : "Mark the pull request ready for review before turning on Auto-merge"
+                        : mergeCapabilities
                           ? allowedMergeMethods.length === 0
                             ? "No merge method is allowed for this repository"
                             : null
-                          : detailQuery.isError
+                          : mergeCapabilitiesQueryState.isError
                             ? "Couldn't load the repository's merge methods"
                             : "Loading merge methods…"
                   }
@@ -1309,7 +1406,7 @@ export function EnvironmentPullRequestSection({
         const presentation = resolvePrStatePresentation(entry);
         const EntryIcon = PR_STATE_PRESENTATION_ICONS[presentation.iconKind];
         const entryAutoFix = findPullRequestAutoFixState(autoFixStates, entry.url);
-        const label = t("git:symbol", { value0: entry.number, value1: entry.title });
+        const label = changeRequestTitle(entry);
         return (
           <div
             key={entry.url}
@@ -1348,7 +1445,7 @@ export function EnvironmentPullRequestSection({
         const linkedPr = link.pullRequest;
         const presentation = resolvePrStatePresentation(linkedPr);
         const LinkedIcon = PR_STATE_PRESENTATION_ICONS[presentation.iconKind];
-        const label = t("git:symbol", { value0: linkedPr.number, value1: linkedPr.title });
+        const label = changeRequestTitle(linkedPr);
         return (
           <div
             key={linkedPr.url}
@@ -1385,12 +1482,13 @@ export function EnvironmentPullRequestSection({
         stack={detail?.stack ?? null}
         stackMergeTargetCount={stackAssessment?.mergeTargetCount ?? 0}
         pending={actionPending}
+        mergeRequest={isMergeRequest}
         onDismiss={() => setConfirmAction(null)}
         onConfirm={(action) => {
           if (action.kind === "close") {
             runAction("close");
             // Re-check against the loaded capabilities: the dialog may outlive a refetch.
-          } else if (detail && allowedMergeMethods.includes(action.method)) {
+          } else if (mergeCapabilities && allowedMergeMethods.includes(action.method)) {
             runAction("merge", action.method);
           }
         }}

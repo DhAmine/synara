@@ -13,6 +13,7 @@ export {
   pullRequestAutoMergeQueryOptions,
   pullRequestDetailQueryOptions,
   pullRequestDiffQueryOptions,
+  pullRequestMergeCapabilitiesQueryOptions,
   pullRequestQueryErrorState,
   pullRequestQueryKeys,
 } from "./pullRequestQueryOptions";

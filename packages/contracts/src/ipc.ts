@@ -230,6 +230,8 @@ import type {
   PullRequestDetail,
   PullRequestDetailInput,
   PullRequestDiffResult,
+  PullRequestMergeCapabilities,
+  PullRequestMergeCapabilitiesInput,
   PullRequestSetPinnedInput,
   PullRequestSetPinnedResult,
 } from "./pullRequests";
@@ -1435,6 +1437,9 @@ export interface NativeApi {
     detail: (input: PullRequestDetailInput) => Promise<PullRequestDetail>;
     diff: (input: PullRequestDetailInput) => Promise<PullRequestDiffResult>;
     action: (input: PullRequestActionInput) => Promise<PullRequestActionResult>;
+    mergeCapabilities: (
+      input: PullRequestMergeCapabilitiesInput,
+    ) => Promise<PullRequestMergeCapabilities>;
     comment: (input: PullRequestCommentInput) => Promise<PullRequestActionResult>;
     setPinned: (input: PullRequestSetPinnedInput) => Promise<PullRequestSetPinnedResult>;
     getAutoFix: (input: PullRequestAutoFixGetInput) => Promise<PullRequestAutoFixListResult>;

@@ -6,6 +6,21 @@ import type {
   ThreadId,
 } from "@synara/contracts";
 import { isTemporaryWorktreeBranch, resolveUniqueSynaraBranchName } from "@synara/shared/git";
+import { parseGitLabMergeRequestUrl } from "@synara/shared/gitlabRepository";
+import { t } from "~/i18n";
+
+/** The branch lives on GitLab: its push remote resolves there, or its change request is an MR. */
+export function isGitLabChangeRequestStatus(gitStatus: GitStatusResult | null): boolean {
+  return gitStatus?.changeRequestHost === "gitlab" || gitStatus?.pr?.host === "gitlab";
+}
+
+function createPrLabel(gitStatus: GitStatusResult | null): string {
+  return isGitLabChangeRequestStatus(gitStatus) ? t("git:createMergeRequest") : "Create PR";
+}
+
+function viewPrLabel(gitStatus: GitStatusResult | null): string {
+  return isGitLabChangeRequestStatus(gitStatus) ? t("git:viewMergeRequest") : "View PR";
+}
 
 export type GitActionIconName = "commit" | "push" | "pr";
 
@@ -108,14 +123,17 @@ export function buildGitActionProgressStages(input: {
   pushTarget?: string;
   featureBranch?: boolean;
   shouldPushBeforePr?: boolean;
+  /** The branch lives on GitLab, so the create stage names a merge request. */
+  mergeRequest?: boolean;
 }): string[] {
   const branchStages = input.featureBranch ? ["Preparing feature branch..."] : [];
+  const createStage = input.mergeRequest ? t("git:creatingMergeRequest") : "Creating PR...";
   const pushStage = input.pushTarget ? `Pushing to ${input.pushTarget}...` : "Pushing...";
   if (input.action === "push") {
     return [pushStage];
   }
   if (input.action === "create_pr") {
-    return input.shouldPushBeforePr ? [pushStage, "Creating PR..."] : ["Creating PR..."];
+    return input.shouldPushBeforePr ? [pushStage, createStage] : [createStage];
   }
   const shouldIncludeCommitStages =
     !input.forcePushOnly && (input.action === "commit" || input.hasWorkingTreeChanges);
@@ -130,7 +148,7 @@ export function buildGitActionProgressStages(input: {
   if (input.action === "commit_push") {
     return [...branchStages, ...commitStages, pushStage];
   }
-  return [...branchStages, ...commitStages, pushStage, "Creating PR..."];
+  return [...branchStages, ...commitStages, pushStage, createStage];
 }
 
 const withDescription = (title: string, description: string | undefined) =>
@@ -344,6 +362,11 @@ export function summarizeGitResult(result: GitRunStackedActionResult): {
   description?: string;
 } {
   if (result.pr.status === "created" || result.pr.status === "opened_existing") {
+    if (parseGitLabMergeRequestUrl(result.pr.url)) {
+      const number = result.pr.number ? ` !${result.pr.number}` : "";
+      const title = `${result.pr.status === "created" ? t("git:createdMergeRequest") : t("git:openedMergeRequest")}${number}`;
+      return withDescription(title, truncateText(result.pr.title));
+    }
     const prNumber = result.pr.number ? ` #${result.pr.number}` : "";
     const title = `${result.pr.status === "created" ? "Created PR" : "Opened PR"}${prNumber}`;
     return withDescription(title, truncateText(result.pr.title));
@@ -438,14 +461,14 @@ export function buildMenuItems(
     hasOpenPr
       ? {
           id: "pr",
-          label: "Create PR",
+          label: createPrLabel(gitStatus),
           disabled: !canOpenPr,
           icon: "pr",
           kind: "open_pr",
         }
       : {
           id: "pr",
-          label: "Create PR",
+          label: createPrLabel(gitStatus),
           disabled: prExecution.kind !== "run_action",
           icon: "pr",
           kind: "open_dialog",
@@ -641,7 +664,7 @@ export function resolveCommitDialogActions(input: {
     },
     {
       id: "create_pr",
-      label: prExecution.kind === "open_pr" ? "View PR" : "Create PR",
+      label: prExecution.kind === "open_pr" ? viewPrLabel(gitStatus) : createPrLabel(gitStatus),
       icon: prExecution.kind === "open_pr" ? "view_pr" : "pr",
       action: "create_pr",
       featureBranch: false,
@@ -678,6 +701,10 @@ export function resolveQuickAction(
   const isAhead = gitStatus.aheadCount > 0;
   const isBehind = gitStatus.behindCount > 0;
   const isDiverged = isAhead && isBehind;
+  // GitLab branches say MR; GitHub keeps its labels exactly.
+  const isGitLab = isGitLabChangeRequestStatus(gitStatus);
+  const quickViewPrLabel = isGitLab ? t("git:viewMR") : "View PR";
+  const quickPushAndCreatePrLabel = isGitLab ? t("git:pushAndCreateMR") : "Push & create PR";
 
   if (!hasBranch) {
     if (shouldOfferCreateBranch) {
@@ -735,7 +762,7 @@ export function resolveQuickAction(
       };
     }
     return {
-      label: "Commit, push & PR",
+      label: isGitLab ? t("git:commitPushAndMR") : "Commit, push & PR",
       disabled: false,
       kind: "run_action",
       action: "commit_push_pr",
@@ -745,7 +772,7 @@ export function resolveQuickAction(
   if (!gitStatus.hasUpstream) {
     if (!hasOriginRemote) {
       if (hasOpenPr && !isAhead) {
-        return { label: "View PR", disabled: false, kind: "open_pr" };
+        return { label: quickViewPrLabel, disabled: false, kind: "open_pr" };
       }
       return {
         label: "Push",
@@ -756,7 +783,7 @@ export function resolveQuickAction(
     }
     if (!isAhead) {
       if (hasOpenPr) {
-        return { label: "View PR", disabled: false, kind: "open_pr" };
+        return { label: quickViewPrLabel, disabled: false, kind: "open_pr" };
       }
       return {
         label: "Push",
@@ -774,7 +801,7 @@ export function resolveQuickAction(
       };
     }
     return {
-      label: "Push & create PR",
+      label: quickPushAndCreatePrLabel,
       disabled: false,
       kind: "run_action",
       action: "create_pr",
@@ -791,7 +818,7 @@ export function resolveQuickAction(
       };
     }
     return {
-      label: "Push & create PR",
+      label: quickPushAndCreatePrLabel,
       disabled: false,
       kind: "run_action",
       action: "create_pr",
@@ -799,7 +826,7 @@ export function resolveQuickAction(
   }
 
   if (hasOpenPr && gitStatus.hasUpstream) {
-    return { label: "View PR", disabled: false, kind: "open_pr" };
+    return { label: quickViewPrLabel, disabled: false, kind: "open_pr" };
   }
 
   return {

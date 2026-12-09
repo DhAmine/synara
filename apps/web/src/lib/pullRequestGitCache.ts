@@ -6,6 +6,10 @@ import type {
   PullRequestDetailInput,
 } from "@synara/contracts";
 import { parseGitHubRepositoryNameWithOwnerFromPullRequestUrl } from "@synara/shared/githubRepository";
+import {
+  gitlabRepositoryReference,
+  parseGitLabMergeRequestUrl,
+} from "@synara/shared/gitlabRepository";
 import type { QueryClient, QueryFilters, QueryKey } from "@tanstack/react-query";
 
 import type { PullRequestActionListPatch } from "./pullRequestCache";
@@ -29,12 +33,27 @@ function cachedPullRequest(data: GitPullRequestCache | undefined): GitPullReques
   return ("pullRequest" in data ? data.pullRequest : data.pr) ?? null;
 }
 
+// A GitLab merge request's action input names its project as `host/path`, which a GitHub
+// `owner/repo` never equals, so this only ever matches GitLab identities.
+function matchesGitLabMergeRequest(url: string, input: PullRequestIdentity): boolean {
+  const mergeRequest = parseGitLabMergeRequestUrl(url);
+  return (
+    mergeRequest !== null &&
+    mergeRequest.iid === input.number &&
+    gitlabRepositoryReference({
+      host: mergeRequest.host,
+      path: mergeRequest.projectPath,
+    }).toLowerCase() === input.repository.toLowerCase()
+  );
+}
+
 function matchesPullRequest(pr: GitPullRequest | null, input: PullRequestIdentity): boolean {
   return (
     pr !== null &&
-    pr.number === input.number &&
-    parseGitHubRepositoryNameWithOwnerFromPullRequestUrl(pr.url)?.toLowerCase() ===
-      input.repository.toLowerCase()
+    ((pr.number === input.number &&
+      parseGitHubRepositoryNameWithOwnerFromPullRequestUrl(pr.url)?.toLowerCase() ===
+        input.repository.toLowerCase()) ||
+      matchesGitLabMergeRequest(pr.url, input))
   );
 }
 
@@ -42,9 +61,10 @@ function matchesPullRequestReference(reference: unknown, input: PullRequestIdent
   if (typeof reference !== "string") return false;
   const numberMatch = /\/pull\/(\d+)(?:[/?#]|$)/i.exec(reference.trim());
   return (
-    Number(numberMatch?.[1]) === input.number &&
-    parseGitHubRepositoryNameWithOwnerFromPullRequestUrl(reference)?.toLowerCase() ===
-      input.repository.toLowerCase()
+    (Number(numberMatch?.[1]) === input.number &&
+      parseGitHubRepositoryNameWithOwnerFromPullRequestUrl(reference)?.toLowerCase() ===
+        input.repository.toLowerCase()) ||
+    matchesGitLabMergeRequest(reference, input)
   );
 }
 

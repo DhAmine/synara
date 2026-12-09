@@ -8,6 +8,7 @@
 import type { OrchestrationThreadPullRequest } from "@synara/contracts";
 import type { MouseEvent, SyntheticEvent } from "react";
 
+import { changeRequestSigil } from "~/lib/changeRequestHost";
 import { cn } from "~/lib/utils";
 import { ComposerPickerMenuPopup } from "../chat/ComposerPickerMenuPopup";
 import { Menu, MenuItem, MenuTrigger } from "../ui/menu";
@@ -56,7 +57,9 @@ export function PrStateChip({
   });
   const content = (
     <>
-      <PrIcon className="size-3 shrink-0" aria-hidden />#{pr.number}
+      <PrIcon className="size-3 shrink-0" aria-hidden />
+      {changeRequestSigil(pr)}
+      {pr.number}
     </>
   );
   if (!onOpen) {

@@ -599,6 +599,46 @@ describe("pullRequestActionMutationOptions", () => {
     expect(queryClient.getQueryState(unrelatedGitPullRequestKey)?.isInvalidated).toBe(false);
   });
 
+  it("refreshes the git status and snapshot of a merged GitLab merge request", async () => {
+    const queryClient = new QueryClient();
+    const input = {
+      projectId: "project-a" as ProjectId,
+      repository: "gitlab.com/acme/sub/app",
+      number: 7,
+      action: "merge",
+      mergeMethod: "merge",
+    } as const;
+    const mr = {
+      number: 7,
+      url: "https://gitlab.com/acme/sub/app/-/merge_requests/7",
+      state: "open",
+      isDraft: false,
+      host: "gitlab",
+    };
+    const statusKey = gitQueryKeys.status("/worktree");
+    const snapshotKey = [...gitQueryKeys.pullRequest("/worktree"), "snapshot", mr.url];
+    const otherStatusKey = gitQueryKeys.status("/other");
+    queryClient.setQueryData(statusKey, { pr: mr });
+    queryClient.setQueryData(snapshotKey, { pullRequest: mr, checks: [] });
+    queryClient.setQueryData(otherStatusKey, {
+      pr: { ...mr, url: "https://gitlab.com/acme/sub/app/-/merge_requests/8", number: 8 },
+    });
+    const options = pullRequestActionMutationOptions(queryClient);
+    if (!options.onMutate || !options.onSuccess) throw new Error("Action hooks are missing.");
+
+    const context = await Reflect.apply(options.onMutate, undefined, [input, undefined]);
+    await Reflect.apply(options.onSuccess, undefined, [
+      { workspaceRoot: "/project-root", mergeOutcome: null },
+      input,
+      context,
+      undefined,
+    ]);
+
+    expect(queryClient.getQueryState(statusKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(snapshotKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(otherStatusKey)?.isInvalidated).toBe(false);
+  });
+
   it("invalidates every cached detail in the repository after an atomic merge", async () => {
     const queryClient = new QueryClient();
     const projectId = "project-a" as ProjectId;

@@ -1074,10 +1074,29 @@ export const makeGitManager = Effect.gen(function* () {
       return null;
     });
 
-  const findLatestPr = (cwd: string, details: { branch: string; upstreamRef: string | null }) =>
+  /** The branch's head context and where its change requests live, resolved once. */
+  const resolveBranchChangeRequestRepository = (
+    cwd: string,
+    details: { branch: string; upstreamRef: string | null },
+  ) =>
     Effect.gen(function* () {
       const headContext = yield* resolveBranchHeadContext(cwd, details);
       const repository = yield* resolveChangeRequestRepository(cwd, headContext);
+      return { headContext, repository };
+    });
+
+  const findLatestPr = (cwd: string, details: { branch: string; upstreamRef: string | null }) =>
+    resolveBranchChangeRequestRepository(cwd, details).pipe(
+      Effect.flatMap(({ headContext, repository }) =>
+        findLatestPrInRepository(headContext, repository),
+      ),
+    );
+
+  const findLatestPrInRepository = (
+    headContext: BranchHeadContext,
+    repository: ChangeRequestRepository,
+  ) =>
+    Effect.gen(function* () {
       if (repository.host === "gitlab") {
         return yield* findGitLabMergeRequest(repository, headContext.pushHeadBranch, "any");
       }
@@ -1535,14 +1554,24 @@ export const makeGitManager = Effect.gen(function* () {
   const status: GitManagerShape["status"] = Effect.fnUntraced(function* (input) {
     const details = yield* gitCore.statusDetails(input.cwd);
 
-    const pr =
+    // The same resolution the PR lookup used before, kept so status can also say whether the
+    // branch lives on GitLab even when it has no merge request (or `glab` cannot list them).
+    const branchRepository =
       details.branch !== null
-        ? yield* pullRequestForBranch({
-            cwd: input.cwd,
+        ? yield* resolveBranchChangeRequestRepository(input.cwd, {
             branch: details.branch,
             upstreamRef: details.upstreamRef,
           }).pipe(Effect.catch(() => Effect.succeed(null)))
         : null;
+    const pr = branchRepository
+      ? yield* findLatestPrInRepository(
+          branchRepository.headContext,
+          branchRepository.repository,
+        ).pipe(
+          Effect.map((latest) => (latest ? toResolvedPullRequest(latest) : null)),
+          Effect.catch(() => Effect.succeed(null)),
+        )
+      : null;
 
     return {
       branch: details.branch,
@@ -1554,6 +1583,9 @@ export const makeGitManager = Effect.gen(function* () {
       aheadCount: details.aheadCount,
       behindCount: details.behindCount,
       pr,
+      ...(branchRepository?.repository.host === "gitlab"
+        ? { changeRequestHost: "gitlab" as const }
+        : {}),
     };
   });
 

@@ -5,7 +5,7 @@
 //          so the server and the web tell the two apart from the string alone.
 // Exports: GitLabProjectRef, parseGitLabRemoteUrl, isLikelyGitLabHost, gitlabRepositoryReference,
 //          parseGitLabRepositoryReference, isGitLabRepositoryReference,
-//          repositoryHostingServiceName, gitlabProjectWebUrl
+//          repositoryHostingServiceName, gitlabProjectWebUrl, parseGitLabMergeRequestUrl
 
 export interface GitLabProjectRef {
   /** Lowercased web host. Keeps a port only when an HTTP(S) remote named one; SSH ports are not web ports. */
@@ -118,4 +118,18 @@ export function repositoryHostingServiceName(
 
 export function gitlabProjectWebUrl(project: GitLabProjectRef): string {
   return `https://${project.host}/${project.path}`;
+}
+
+/** A GitLab merge request web URL: `https://<host>/<group/…/project>/-/merge_requests/<iid>`. */
+export function parseGitLabMergeRequestUrl(
+  url: string | null | undefined,
+): { readonly host: string; readonly projectPath: string; readonly iid: number } | null {
+  const match = /^(https?:\/\/[^/\s?#]+\/.+?)\/-\/merge_requests\/(\d+)(?:[/?#].*)?$/i.exec(
+    url?.trim() ?? "",
+  );
+  if (!match?.[1] || !match[2]) return null;
+  const project = parseGitLabRemoteUrl(match[1]);
+  const iid = Number(match[2]);
+  if (!project || !Number.isSafeInteger(iid) || iid <= 0) return null;
+  return { host: project.host, projectPath: project.path, iid };
 }

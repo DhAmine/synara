@@ -441,6 +441,10 @@ export const GitStatusResult = Schema.Struct({
   aheadCount: NonNegativeInt,
   behindCount: NonNegativeInt,
   pr: Schema.NullOr(GitStatusPr),
+  // Set only when the branch's push remote resolves to GitLab, so the web can say "merge
+  // request" before one exists. Absent for GitHub (and anything else), keeping those payloads
+  // byte-identical.
+  changeRequestHost: Schema.optional(Schema.Literal("gitlab")),
 });
 export type GitStatusResult = typeof GitStatusResult.Type;
 
@@ -458,6 +462,7 @@ export const GitStatusRemoteResult = Schema.Struct({
   aheadCount: NonNegativeInt,
   behindCount: NonNegativeInt,
   pr: Schema.NullOr(GitStatusPr),
+  changeRequestHost: GitStatusResult.fields.changeRequestHost,
 });
 export type GitStatusRemoteResult = typeof GitStatusRemoteResult.Type;
 

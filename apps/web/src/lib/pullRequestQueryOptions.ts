@@ -1,4 +1,8 @@
-import type { PullRequestDetailInput, ThreadId } from "@synara/contracts";
+import type {
+  PullRequestDetailInput,
+  PullRequestMergeCapabilitiesInput,
+  ThreadId,
+} from "@synara/contracts";
 import { queryOptions } from "@tanstack/react-query";
 
 import { ensureNativeApi } from "~/nativeApi";
@@ -29,6 +33,14 @@ export const pullRequestQueryKeys = {
     ] as const,
   autoFix: (threadId: ThreadId | null) => ["pull-requests", "auto-fix", threadId] as const,
   autoMerge: (threadId: ThreadId | null) => ["pull-requests", "auto-merge", threadId] as const,
+  mergeCapabilities: (input: PullRequestMergeCapabilitiesInput | null) =>
+    [
+      "pull-requests",
+      "merge-capabilities",
+      input?.projectId ?? null,
+      input?.repository ?? null,
+      input?.threadId ?? null,
+    ] as const,
 };
 
 /** Distinguish a cold-load failure from a background failure with usable cached data. */
@@ -104,5 +116,24 @@ export function pullRequestAutoMergeQueryOptions(threadId: ThreadId | null, enab
     staleTime: 15_000,
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
+  });
+}
+
+/**
+ * Allowed merge methods on their own, for GitLab merge requests: GitHub reads them from the
+ * detail query, which stays GitHub-only.
+ */
+export function pullRequestMergeCapabilitiesQueryOptions(
+  input: PullRequestMergeCapabilitiesInput | null,
+  enabled: boolean,
+) {
+  return queryOptions({
+    queryKey: pullRequestQueryKeys.mergeCapabilities(input),
+    queryFn: () => {
+      if (!input) throw new Error("Merge methods are unavailable.");
+      return ensureNativeApi().pullRequests.mergeCapabilities(input);
+    },
+    enabled: enabled && input !== null,
+    staleTime: GITHUB_ITEM_DETAIL_STALE_TIME_MS,
   });
 }

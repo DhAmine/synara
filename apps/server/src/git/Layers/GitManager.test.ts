@@ -3081,11 +3081,14 @@ it.layer(GitManagerTestLayer)("GitManager change requests", (it) => {
       const gitlabStatus = yield* manager.status({ cwd: gitlabRepo });
       expect(gitlabStatus.branch).toBe("feature");
       expect(gitlabStatus.pr).toBeNull();
+      // Still a GitLab project when `glab` cannot list its merge requests.
+      expect(gitlabStatus.changeRequestHost).toBe("gitlab");
 
       const githubStatus = yield* manager.status({ cwd: githubRepo });
       expect(githubStatus.pr).toEqual(
         expectedPrSummary(13, "Existing PR", "feature/status-open-pr", "open"),
       );
+      expect(githubStatus).not.toHaveProperty("changeRequestHost");
     }),
   );
 
@@ -3113,6 +3116,8 @@ it.layer(GitManagerTestLayer)("GitManager change requests", (it) => {
       );
       expect(ghCalls.some((call) => call.startsWith("pr list "))).toBe(true);
       expect(changeRequestGitOperations).toEqual([]);
+      // GitHub status payloads keep exactly today's keys.
+      expect(status).not.toHaveProperty("changeRequestHost");
     }),
   );
 
@@ -3175,6 +3180,8 @@ it.layer(GitManagerTestLayer)("GitManager change requests", (it) => {
 
         const status = yield* manager.status({ cwd: repoDir });
         expect(status.pr).toBeNull();
+        // The web says "Create merge request" before the branch has one.
+        expect(status.changeRequestHost).toBe("gitlab");
         expect(
           gitlab.calls.find(([name]) => name === "listMergeRequestsForBranch")?.[1],
         ).toMatchObject({ host: "gitlab.com", projectPath: "group/app", sourceBranch: "feature" });

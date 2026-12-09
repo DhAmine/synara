@@ -44,8 +44,10 @@ function confirmTitle(
   action: PullRequestConfirmAction,
   stack: PullRequestStack | null,
   stackMergeTargetCount: number,
+  mergeRequest: boolean,
 ): string {
   if (action.kind === "close") return t("git:closePullRequest2");
+  if (mergeRequest) return t("git:mergeMergeRequest");
   return stack
     ? t("git:merge2", {
         value0: stackMergeTargetCount,
@@ -59,8 +61,18 @@ function confirmDescription(
   number: number,
   baseBranch: string | null,
   stack: PullRequestStack | null,
+  mergeRequest: boolean,
 ): string {
   if (action.kind === "close") return t("git:thisWillCloseWithoutMergingIt", { value0: number });
+  if (mergeRequest) {
+    return baseBranch
+      ? t("git:thisWillMergeMergeRequestIntoUsing", {
+          value0: number,
+          value1: baseBranch,
+          value2: action.method,
+        })
+      : t("git:thisWillMergeMergeRequestUsing", { value0: number, value1: action.method });
+  }
   if (stack) {
     return t("git:thisWillAtomicallyMergeEveryOpenPullRequestThrough", {
       value0: number,
@@ -84,6 +96,7 @@ export function PullRequestConfirmActionDialog({
   stack,
   stackMergeTargetCount,
   pending,
+  mergeRequest = false,
   onConfirm,
   onDismiss,
 }: {
@@ -94,6 +107,8 @@ export function PullRequestConfirmActionDialog({
   stack: PullRequestStack | null;
   stackMergeTargetCount: number;
   pending: boolean;
+  /** A GitLab merge request: merge wording says "merge request" and "!N". Merge only. */
+  mergeRequest?: boolean;
   onConfirm: (action: PullRequestConfirmAction) => void;
   onDismiss: () => void;
 }) {
@@ -127,10 +142,10 @@ export function PullRequestConfirmActionDialog({
           <>
             <AlertDialogHeader>
               <AlertDialogTitle>
-                {confirmTitle(shown, stack, stackMergeTargetCount)}
+                {confirmTitle(shown, stack, stackMergeTargetCount, mergeRequest)}
               </AlertDialogTitle>
               <AlertDialogDescription>
-                {confirmDescription(shown, number, baseBranch, stack)}
+                {confirmDescription(shown, number, baseBranch, stack, mergeRequest)}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

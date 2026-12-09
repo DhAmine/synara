@@ -13,6 +13,7 @@ import type {
   ModelSelection,
   ThreadId,
 } from "@synara/contracts";
+import { parseGitLabMergeRequestUrl } from "@synara/shared/gitlabRepository";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronDownIcon, InfoIcon } from "~/lib/icons";
@@ -40,6 +41,7 @@ import {
   resolvePullActionAvailability,
   resolvePromotedPullPresentation,
   shouldOfferCreateBranchPrompt,
+  isGitLabChangeRequestStatus,
   summarizeGitResult,
 } from "./GitActionsControl.logic";
 import { GIT_ACTION_ICON_CLASS, GitActionGlyph } from "./gitActionGlyphs";
@@ -748,6 +750,7 @@ export default function GitActionsControl({
         forcePushOnly: forcePushOnlyProgress,
         featureBranch,
         shouldPushBeforePr,
+        ...(isGitLabChangeRequestStatus(actionStatus ?? null) ? { mergeRequest: true } : {}),
       });
       const actionId = randomUUID();
       const resolvedProgressToastId =
@@ -840,6 +843,10 @@ export default function GitActionsControl({
         const closeResultToast = () => {
           toastManager.close(resolvedProgressToastId);
         };
+        // GitLab branches say MR; GitHub keeps its CTA labels exactly.
+        const mergeRequestCtas =
+          isGitLabChangeRequestStatus(actionStatus ?? null) ||
+          parseGitLabMergeRequestUrl(prUrl) !== null;
 
         toastManager.update(resolvedProgressToastId, {
           type: "success",
@@ -867,7 +874,7 @@ export default function GitActionsControl({
             : shouldOfferOpenPrCta
               ? {
                   actionProps: {
-                    children: "View PR",
+                    children: mergeRequestCtas ? t("git:viewMR") : "View PR",
                     onClick: () => {
                       const api = readNativeApi();
                       if (!api) return;
@@ -879,7 +886,7 @@ export default function GitActionsControl({
               : shouldOfferCreatePrCta
                 ? {
                     actionProps: {
-                      children: "Create PR",
+                      children: mergeRequestCtas ? t("git:createMR") : "Create PR",
                       onClick: () => {
                         closeResultToast();
                         openCreatePrDialog({

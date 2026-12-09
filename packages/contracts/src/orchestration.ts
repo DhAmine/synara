@@ -41,6 +41,7 @@ import {
 } from "./inlineVisual";
 import {
   ApprovalRequestId,
+  ChangeRequestHostKind,
   CheckpointRef,
   CommandId,
   EnvironmentId,
@@ -1038,6 +1039,9 @@ export const OrchestrationThreadPullRequest = Schema.Struct({
   additions: Schema.optional(Schema.NullOr(NonNegativeInt)),
   deletions: Schema.optional(Schema.NullOr(NonNegativeInt)),
   changedFiles: Schema.optional(Schema.NullOr(NonNegativeInt)),
+  // Absent on links persisted before GitLab support; absent means GitHub. Persisted in
+  // events and `pull_requests_json`, hence migration 150 (see the note on link sources below).
+  host: Schema.optional(ChangeRequestHostKind),
 });
 export type OrchestrationThreadPullRequest = typeof OrchestrationThreadPullRequest.Type;
 
@@ -1047,8 +1051,9 @@ export type OrchestrationThreadPullRequest = typeof OrchestrationThreadPullReque
  * branch, and `legacy` marks the single pre-link `lastKnownPr` slot, which kept the
  * branch-managed behavior it had before links existed.
  *
- * Links are persisted in events and `projection_threads.pull_requests_json`. Adding a source or a
- * required link field therefore needs a migration bump, so an older build refuses the database
+ * Links are persisted in events and `projection_threads.pull_requests_json`. Adding a source, a
+ * required link field, or an optional field older builds would silently drop (like `host`)
+ * therefore needs a migration bump, so an older build refuses the database
  * ("database too new") instead of reading links it cannot decode.
  */
 export const OrchestrationThreadPullRequestLinkSource = Schema.Literals([

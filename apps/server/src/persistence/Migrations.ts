@@ -172,6 +172,7 @@ import Migration0146 from "./Migrations/146_AgentGatewayOperationWaves.ts";
 import Migration0147 from "./Migrations/147_ManagedAttachmentThumbnailQuota.ts";
 import Migration0148 from "./Migrations/148_ProjectionThreadsBareMode.ts";
 import Migration0149 from "./Migrations/149_PullRequestAutoMerge.ts";
+import Migration0150 from "./Migrations/150_ChangeRequestHosts.ts";
 
 /**
  * Migration loader with all migrations defined inline.
@@ -337,6 +338,7 @@ export const migrationEntries = [
   [147, "ManagedAttachmentThumbnailQuota", Migration0147],
   [148, "ProjectionThreadsBareMode", Migration0148],
   [149, "PullRequestAutoMerge", Migration0149],
+  [150, "ChangeRequestHosts", Migration0150],
 ] as const;
 
 export const makeMigrationLoader = (throughId?: number) =>

@@ -214,7 +214,7 @@ layer("reconcileMigrationLineage", (it) => {
       const executed = yield* runMigrations();
       assert.deepStrictEqual(
         executed.map(([id]) => id),
-        [136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149],
+        [136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150],
       );
       assert.deepStrictEqual(yield* read(), before);
       assert.deepStrictEqual(
@@ -797,6 +797,7 @@ managedAttachmentsLegacyLayer("managed attachment migration after private migrat
         [147, "ManagedAttachmentThumbnailQuota"],
         [148, "ProjectionThreadsBareMode"],
         [149, "PullRequestAutoMerge"],
+        [150, "ChangeRequestHosts"],
       ]);
 
       const tracker = yield* trackerRows(sql);
@@ -898,6 +899,7 @@ managedAttachmentsLegacyLayer("managed attachment migration after private migrat
           { migration_id: 147, name: "ManagedAttachmentThumbnailQuota" },
           { migration_id: 148, name: "ProjectionThreadsBareMode" },
           { migration_id: 149, name: "PullRequestAutoMerge" },
+          { migration_id: 150, name: "ChangeRequestHosts" },
         ],
       );
       const groupConfigColumns = yield* sql<{ readonly name: string }>`
@@ -1079,6 +1081,7 @@ agentGatewayRetentionLegacyLayer(
           [147, "ManagedAttachmentThumbnailQuota"],
           [148, "ProjectionThreadsBareMode"],
           [149, "PullRequestAutoMerge"],
+          [150, "ChangeRequestHosts"],
         ]);
 
         const columns = yield* sql<{ readonly name: string }>`
@@ -1223,6 +1226,7 @@ spacesMigrationCollisionLayer("Spaces migration after the private migration 70 c
         [147, "ManagedAttachmentThumbnailQuota"],
         [148, "ProjectionThreadsBareMode"],
         [149, "PullRequestAutoMerge"],
+        [150, "ChangeRequestHosts"],
       ]);
 
       const tracker = yield* trackerRows(sql);
@@ -1308,6 +1312,7 @@ spacesMigrationCollisionLayer("Spaces migration after the private migration 70 c
           [147, "ManagedAttachmentThumbnailQuota"],
           [148, "ProjectionThreadsBareMode"],
           [149, "PullRequestAutoMerge"],
+          [150, "ChangeRequestHosts"],
         ],
       );
 
@@ -1447,6 +1452,7 @@ spacesMigrationCollisionLayer("Spaces migration after the private migration 70 c
         [147, "ManagedAttachmentThumbnailQuota"],
         [148, "ProjectionThreadsBareMode"],
         [149, "PullRequestAutoMerge"],
+        [150, "ChangeRequestHosts"],
       ]);
 
       const tracker = yield* trackerRows(sql);
@@ -1528,6 +1534,7 @@ spacesMigrationCollisionLayer("Spaces migration after the private migration 70 c
           [147, "ManagedAttachmentThumbnailQuota"],
           [148, "ProjectionThreadsBareMode"],
           [149, "PullRequestAutoMerge"],
+          [150, "ChangeRequestHosts"],
         ],
       );
       const preservedSpaces = yield* sql<{ readonly spaceId: string }>`

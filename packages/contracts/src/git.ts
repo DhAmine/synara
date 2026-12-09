@@ -1,5 +1,6 @@
 import { Option, Schema } from "effect";
 import {
+  ChangeRequestHostKind,
   CommandId,
   NonNegativeInt,
   PositiveInt,
@@ -98,6 +99,7 @@ const GitResolvedPullRequest = Schema.Struct({
   additions: Schema.NullOr(NonNegativeInt),
   deletions: Schema.NullOr(NonNegativeInt),
   changedFiles: Schema.NullOr(NonNegativeInt),
+  host: Schema.optional(ChangeRequestHostKind),
 });
 export type GitResolvedPullRequest = typeof GitResolvedPullRequest.Type;
 
@@ -416,6 +418,7 @@ const GitStatusPr = Schema.Struct({
   additions: Schema.NullOr(NonNegativeInt),
   deletions: Schema.NullOr(NonNegativeInt),
   changedFiles: Schema.NullOr(NonNegativeInt),
+  host: Schema.optional(ChangeRequestHostKind),
 });
 
 export const GitStatusResult = Schema.Struct({

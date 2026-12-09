@@ -14,8 +14,9 @@ import { PullRequestMergeMethod } from "./pullRequests";
 /**
  * - `github`: GitHub's own auto-merge is enabled on the PR; the server only follows it.
  * - `synara`: the repository has no native auto-merge, so the server merges when ready.
+ * - `gitlab`: GitLab's own "merge when pipeline succeeds" is set on the MR; the server only follows it.
  */
-export const PullRequestAutoMergeMode = Schema.Literals(["github", "synara"]);
+export const PullRequestAutoMergeMode = Schema.Literals(["github", "synara", "gitlab"]);
 export type PullRequestAutoMergeMode = typeof PullRequestAutoMergeMode.Type;
 
 /**

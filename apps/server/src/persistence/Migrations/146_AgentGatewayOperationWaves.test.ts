@@ -38,6 +38,7 @@ it.effect("preserves existing operation rows and accepts distinct requests in th
       [147, "ManagedAttachmentThumbnailQuota"],
       [148, "ProjectionThreadsBareMode"],
       [149, "PullRequestAutoMerge"],
+      [150, "ChangeRequestHosts"],
     ]);
     assert.deepEqual(yield* reads, before);
     assert.deepEqual(

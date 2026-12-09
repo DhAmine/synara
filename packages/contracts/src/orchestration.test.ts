@@ -121,6 +121,26 @@ it.effect("decodes last-known PRs persisted before draft/mergeability/diff field
   }),
 );
 
+it.effect("decodes thread PR links with and without a change-request host", () =>
+  Effect.gen(function* () {
+    const base = {
+      number: 7,
+      title: "Hosted PR",
+      url: "https://gitlab.com/o/r/-/merge_requests/7",
+      baseBranch: "main",
+      headBranch: "feature/hosted",
+      state: "open",
+    };
+    assert.equal((yield* decodeThreadPullRequest(base)).host, undefined);
+    assert.equal((yield* decodeThreadPullRequest({ ...base, host: "gitlab" })).host, "gitlab");
+    assert.equal((yield* decodeThreadPullRequest({ ...base, host: "github" })).host, "github");
+    assert.strictEqual(
+      (yield* Effect.exit(decodeThreadPullRequest({ ...base, host: "bitbucket" })))._tag,
+      "Failure",
+    );
+  }),
+);
+
 it.effect("preserves thread activity payloads through the RPC JSON codec", () =>
   Effect.gen(function* () {
     const codec = Schema.toCodecJson(OrchestrationReadModel);

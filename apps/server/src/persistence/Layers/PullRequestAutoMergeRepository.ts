@@ -14,9 +14,29 @@ import {
 const makePullRequestAutoMergeRepository = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
+  // Decode row by row: a value this build does not know (for example a mode written by a
+  // newer build) must not hide the other rows or fail the whole poll.
+  const decodeState = Schema.decodeUnknownEffect(PullRequestAutoMergeState);
+  const decodeRows = (operation: string, rows: ReadonlyArray<unknown>) =>
+    Effect.forEach(rows, (row) =>
+      decodeState(row).pipe(
+        Effect.map((state): PullRequestAutoMergeState | null => state),
+        Effect.catch((cause) =>
+          Effect.logWarning("Skipping undecodable pull_request_auto_merge row", {
+            operation,
+            cause,
+          }).pipe(Effect.as(null)),
+        ),
+      ),
+    ).pipe(
+      Effect.map((states) =>
+        states.filter((state): state is PullRequestAutoMergeState => state !== null),
+      ),
+    );
+
   const listThreadRows = SqlSchema.findAll({
     Request: PullRequestAutoMergeThreadInput,
-    Result: PullRequestAutoMergeState,
+    Result: Schema.Unknown,
     execute: ({ threadId }) => sql`
       SELECT
         thread_id AS "threadId",
@@ -34,7 +54,7 @@ const makePullRequestAutoMergeRepository = Effect.gen(function* () {
 
   const listActiveRows = SqlSchema.findAll({
     Request: Schema.Void,
-    Result: PullRequestAutoMergeState,
+    Result: Schema.Unknown,
     execute: () => sql`
       SELECT
         thread_id AS "threadId",
@@ -97,6 +117,7 @@ const makePullRequestAutoMergeRepository = Effect.gen(function* () {
           "PullRequestAutoMergeRepository.listByThread:decodeRows",
         ),
       ),
+      Effect.flatMap((rows) => decodeRows("listByThread", rows)),
     );
 
   const listActive: PullRequestAutoMergeRepositoryShape["listActive"] = () =>
@@ -107,6 +128,7 @@ const makePullRequestAutoMergeRepository = Effect.gen(function* () {
           "PullRequestAutoMergeRepository.listActive:decodeRows",
         ),
       ),
+      Effect.flatMap((rows) => decodeRows("listActive", rows)),
     );
 
   const upsert: PullRequestAutoMergeRepositoryShape["upsert"] = (state) =>

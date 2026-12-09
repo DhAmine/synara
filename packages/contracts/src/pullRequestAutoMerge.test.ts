@@ -30,6 +30,14 @@ describe("pullRequestAutoMerge contracts", () => {
     ).toEqual({ state: null, merged: true });
   });
 
+  it("decodes the gitlab mode", () => {
+    expect(
+      Schema.decodeUnknownSync(PullRequestAutoMergeListResult)({
+        states: [{ ...state, mode: "gitlab" }],
+      }).states[0]?.mode,
+    ).toBe("gitlab");
+  });
+
   it("decodes a turn-off input without a merge method and rejects unknown values", () => {
     expect(
       Schema.decodeUnknownSync(PullRequestAutoMergeSetInput)({

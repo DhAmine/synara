@@ -13,6 +13,10 @@ export const TrimmedNonEmptyString = TrimmedString.check(Schema.isNonEmpty());
 export const boundedTrimmedNonEmptyString = (maxLength: number) =>
   TrimmedNonEmptyString.check(Schema.isMaxLength(maxLength));
 
+/** Code-hosting service a pull/merge request lives on. Optional everywhere it appears, so values persisted before GitLab support read as GitHub. */
+export const ChangeRequestHostKind = Schema.Literals(["github", "gitlab"]);
+export type ChangeRequestHostKind = typeof ChangeRequestHostKind.Type;
+
 export const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 export const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 

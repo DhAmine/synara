@@ -8,6 +8,7 @@ import type {
   DesktopWindowTranslucency,
 } from "@synara/contracts";
 import { normalizeDesktopWsUrl, resolveDesktopWsUrlFromEnv } from "./desktopWsBridge";
+import { parseBackgroundWorkReport } from "./backgroundMode";
 import { DESKTOP_IPC_CHANNELS } from "./ipcChannels";
 import {
   parseQuitConfirmationRequest,
@@ -373,6 +374,11 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     const parsed = parseQuitConfirmationResponse(response);
     if (!parsed) return;
     ipcRenderer.send(IPC.quitConfirmationResponse, parsed);
+  },
+  reportBackgroundWork: (report) => {
+    const parsed = parseBackgroundWorkReport(report);
+    if (!parsed) return;
+    ipcRenderer.send(IPC.backgroundWorkReport, parsed);
   },
   getZoomFactor: () => {
     const factor = webFrame.getZoomFactor();

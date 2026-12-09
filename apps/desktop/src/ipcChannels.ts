@@ -38,6 +38,7 @@ export const DESKTOP_IPC_CHANNELS = {
   setMenuShortcuts: "desktop:set-menu-shortcuts",
   quitConfirmationRequest: "desktop:quit-confirmation-request",
   quitConfirmationResponse: "desktop:quit-confirmation-response",
+  backgroundWorkReport: "desktop:background-work-report",
   beta: {
     getState: "desktop:beta-get-state",
     launch: "desktop:beta-launch",

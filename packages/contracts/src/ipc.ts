@@ -912,7 +912,19 @@ export type DesktopQuitConfirmationResponse =
       readonly requestId: string;
       readonly phase: "decision";
       readonly allow: boolean;
+      /** Keep agents running with the app hidden; always paired with `allow: false`. */
+      readonly finishInBackground?: boolean;
     };
+
+/**
+ * Renderer → main: what is still working, so a backgrounded app knows when it
+ * can quit. Waiting chats need the user and keep the app alive.
+ */
+export interface DesktopBackgroundWorkReport {
+  readonly runningCount: number;
+  readonly waitingCount: number;
+  readonly waitingThreadIds: ReadonlyArray<string>;
+}
 
 /** Windows/Linux frameless title bar preference vs the live BrowserWindow frame. */
 export interface DesktopCustomTitleBarState {
@@ -1166,6 +1178,8 @@ export interface DesktopBridge {
     listener: (request: DesktopQuitConfirmationRequest) => void,
   ) => () => void;
   replyQuitConfirmation: (response: DesktopQuitConfirmationResponse) => void;
+  /** Tells main what is still working; drives "Finish in background". */
+  reportBackgroundWork: (report: DesktopBackgroundWorkReport) => void;
   /** Current `webContents` page zoom (1 = 100%). Used to keep macOS traffic-light gutter aligned. */
   getZoomFactor: () => number;
   onZoomFactorChange: (listener: (zoomFactor: number) => void) => () => void;

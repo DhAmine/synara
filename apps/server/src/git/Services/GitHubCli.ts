@@ -8,6 +8,7 @@
 import { ServiceMap } from "effect";
 import type { Effect } from "effect";
 import type {
+  ChangeRequestHostKind,
   GitHubInboxState,
   GitHubInboxSort,
   GitHubIssueState,
@@ -26,6 +27,7 @@ import type {
   PullRequestState,
 } from "@synara/contracts";
 
+import type { ChangeRequestMergeReadiness } from "../../changeRequests/Services/ChangeRequestHost.ts";
 import type { ProcessRunResult } from "../../processRunner";
 import type { GitHubCliError } from "../Errors.ts";
 
@@ -57,24 +59,13 @@ export interface GitHubPullRequestSummary {
   readonly headRepositoryOwnerLogin?: string | null;
   /** ISO timestamp of the last PR update; used to rank multiple PRs for one branch. */
   readonly updatedAt?: string | null;
+  /** Set to `gitlab` for merge requests; always absent for GitHub pull requests. */
+  readonly host?: ChangeRequestHostKind;
 }
 
-/** Merge readiness of one pull request, see `getPullRequestMergeReadiness`. */
-export interface GitHubPullRequestMergeReadiness {
-  readonly number: number;
-  readonly url: string;
-  readonly state: "open" | "closed" | "merged";
-  readonly isDraft: boolean;
-  readonly mergeability: "mergeable" | "conflicting" | "unknown";
-  /** GitHub's `mergeStateStatus` (CLEAN, BLOCKED, BEHIND, DIRTY, UNSTABLE, ...), upper-cased. */
-  readonly mergeStateStatus: string | null;
-  /** APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or null when no review is involved. */
-  readonly reviewDecision: string | null;
-  readonly headSha: string | null;
-  readonly checks: ReadonlyArray<GitPullRequestCheck>;
-  /** True while GitHub's native auto-merge is enabled on the pull request. */
-  readonly autoMergeEnabled: boolean;
-}
+/** Merge readiness of one pull request, see `getPullRequestMergeReadiness`. The neutral name is
+ * {@link ChangeRequestMergeReadiness}; this alias keeps the GitHub call sites unchanged. */
+export type GitHubPullRequestMergeReadiness = ChangeRequestMergeReadiness;
 
 export interface GitHubRepositoryCloneUrls {
   readonly nameWithOwner: string;

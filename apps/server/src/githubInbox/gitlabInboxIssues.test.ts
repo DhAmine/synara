@@ -69,6 +69,13 @@ function makeGitLab(input: { issues?: ReadonlyArray<GitLabIssueData>; failure?: 
         return input.failure ? Effect.fail(input.failure) : Effect.succeed(makeIssue(number));
       }),
     isAuthenticatedHost: () => Effect.succeed(false),
+    // The inbox never touches merge requests.
+    listMergeRequestsForBranch: () => Effect.die("unused"),
+    getMergeRequest: () => Effect.die("unused"),
+    createMergeRequest: () => Effect.die("unused"),
+    getProjectMergeSettings: () => Effect.die("unused"),
+    mergeMergeRequest: () => Effect.die("unused"),
+    cancelAutoMerge: () => Effect.die("unused"),
   };
   return { gitlab, calls };
 }

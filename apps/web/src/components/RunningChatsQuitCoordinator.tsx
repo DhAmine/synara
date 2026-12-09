@@ -18,6 +18,7 @@ import { readNativeApi } from "~/nativeApi";
 import { useStore } from "~/store";
 
 import { RunningChatsQuitDialog, type RunningChatsQuitDecision } from "./RunningChatsQuitDialog";
+import { backgroundWorkReportsEqual, summarizeBackgroundWork } from "~/lib/backgroundWorkReport";
 
 export function RunningChatsQuitCoordinator() {
   const [chats, setChats] = useState<ReadonlyArray<RunningChatQuitSummary> | null>(null);
@@ -102,6 +103,49 @@ export function RunningChatsQuitCoordinator() {
     [chats],
   );
 
+  const finishInBackground = useCallback(() => {
+    const requestId = pendingRequestIdRef.current;
+    if (!requestId) {
+      return;
+    }
+    pendingRequestIdRef.current = null;
+    setChats(null);
+    window.desktopBridge?.replyQuitConfirmation({
+      requestId,
+      phase: "decision",
+      allow: false,
+      finishInBackground: true,
+    });
+  }, []);
+
+  // Keep the desktop told what is still working, so a backgrounded app knows when to quit.
+  useEffect(() => {
+    const report = window.desktopBridge?.reportBackgroundWork;
+    if (typeof report !== "function") {
+      return;
+    }
+    let last: ReturnType<typeof summarizeBackgroundWork> | null = null;
+    let lastSummaries: unknown = null;
+    let lastSessions: unknown = null;
+    const send = (state: Parameters<typeof summarizeBackgroundWork>[0]) => {
+      // The store updates on every streamed delta; only recount when the inputs change.
+      if (
+        state.sidebarThreadSummaryById === lastSummaries &&
+        state.threadSessionById === lastSessions
+      ) {
+        return;
+      }
+      lastSummaries = state.sidebarThreadSummaryById;
+      lastSessions = state.threadSessionById;
+      const next = summarizeBackgroundWork(state);
+      if (backgroundWorkReportsEqual(last, next)) return;
+      last = next;
+      report(next);
+    };
+    send(useStore.getState());
+    return useStore.subscribe(send);
+  }, []);
+
   useEffect(() => {
     const subscribe = window.desktopBridge?.onQuitConfirmationRequest;
     const reply = window.desktopBridge?.replyQuitConfirmation;
@@ -128,6 +172,7 @@ export function RunningChatsQuitCoordinator() {
       quitting={quitting}
       onStay={() => settle(null)}
       onQuit={settle}
+      onFinishInBackground={finishInBackground}
     />
   );
 }

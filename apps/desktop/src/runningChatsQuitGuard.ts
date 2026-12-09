@@ -71,6 +71,7 @@ export function parseQuitConfirmationResponse(
     readonly runningCount?: unknown;
     readonly chats?: unknown;
     readonly allow?: unknown;
+    readonly finishInBackground?: unknown;
   };
   if (typeof record.requestId !== "string" || record.requestId.trim().length === 0) {
     return null;
@@ -87,6 +88,14 @@ export function parseQuitConfirmationResponse(
     };
   }
   if (record.phase === "decision" && typeof record.allow === "boolean") {
+    if (record.finishInBackground === true) {
+      return {
+        requestId: record.requestId,
+        phase: "decision",
+        allow: false,
+        finishInBackground: true,
+      };
+    }
     return {
       requestId: record.requestId,
       phase: "decision",
@@ -95,6 +104,9 @@ export function parseQuitConfirmationResponse(
   }
   return null;
 }
+
+/** What the user chose: keep the app, quit it, or hide it until agents finish. */
+export type RunningChatsQuitOutcome = "stay" | "quit" | "background";
 
 export interface RunningChatsQuitGuard {
   readonly hasAllowedQuit: () => boolean;
@@ -115,7 +127,7 @@ export interface RunningChatsQuitGuard {
     readonly presentNativeConfirmation?: (
       chats: ReadonlyArray<DesktopQuitConfirmationChat>,
     ) => boolean | Promise<boolean>;
-  }) => Promise<boolean>;
+  }) => Promise<RunningChatsQuitOutcome>;
 }
 
 interface PendingQuitConfirmation {
@@ -126,26 +138,28 @@ interface PendingQuitConfirmation {
     | undefined;
   waitingForDecision: boolean;
   readyTimer: ReturnType<typeof setTimeout> | null;
-  readonly resolve: (allow: boolean) => void;
+  readonly resolve: (outcome: RunningChatsQuitOutcome) => void;
 }
 
 export function makeRunningChatsQuitGuard(
   createRequestId: () => string = () => crypto.randomUUID(),
 ): RunningChatsQuitGuard {
   let allowed = false;
-  let inFlight: Promise<boolean> | null = null;
+  let inFlight: Promise<RunningChatsQuitOutcome> | null = null;
   let pending: PendingQuitConfirmation | null = null;
 
-  const finish = (allow: boolean): void => {
+  const finish = (outcome: RunningChatsQuitOutcome | boolean): void => {
+    const resolved: RunningChatsQuitOutcome =
+      outcome === true ? "quit" : outcome === false ? "stay" : outcome;
     const current = pending;
     pending = null;
     if (current?.readyTimer) {
       clearTimeout(current.readyTimer);
     }
-    if (allow) {
+    if (resolved === "quit") {
       allowed = true;
     }
-    current?.resolve(allow);
+    current?.resolve(resolved);
   };
 
   const presentNativeSheet = (
@@ -186,7 +200,7 @@ export function makeRunningChatsQuitGuard(
       if (current?.readyTimer) {
         clearTimeout(current.readyTimer);
       }
-      current?.resolve(true);
+      current?.resolve("quit");
     },
     receiveResponse(payload: unknown): void {
       const response = parseQuitConfirmationResponse(payload);
@@ -194,7 +208,7 @@ export function makeRunningChatsQuitGuard(
         return;
       }
       if (response.phase === "decision") {
-        finish(response.allow);
+        finish(response.finishInBackground === true ? "background" : response.allow);
         return;
       }
       if (pending.readyTimer) {
@@ -210,18 +224,18 @@ export function makeRunningChatsQuitGuard(
         presentNativeSheet(pending, response.chats);
       }
     },
-    askRenderer(input): Promise<boolean> {
+    askRenderer(input): Promise<RunningChatsQuitOutcome> {
       if (allowed) {
-        return Promise.resolve(true);
+        return Promise.resolve("quit");
       }
       if (inFlight) {
         return inFlight;
       }
       if (!input.isRendererAvailable()) {
-        return Promise.resolve(true);
+        return Promise.resolve("quit");
       }
 
-      inFlight = new Promise<boolean>((resolve) => {
+      inFlight = new Promise<RunningChatsQuitOutcome>((resolve) => {
         const requestId = createRequestId();
         const presentation = input.presentation ?? "in-app";
         pending = {
@@ -234,9 +248,9 @@ export function makeRunningChatsQuitGuard(
               finish(true);
             }
           }, input.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS),
-          resolve: (allow) => {
+          resolve: (outcome) => {
             inFlight = null;
-            resolve(allow);
+            resolve(outcome);
           },
         };
         try {

@@ -23,6 +23,7 @@ export interface RunningChatsQuitCopy {
   readonly resumeLabel: string;
   readonly stayLabel: string;
   readonly quitLabel: string;
+  readonly finishInBackgroundLabel: string;
 }
 
 /** Bounded wait for the server to record the resume intent; quit must stay snappy. */
@@ -104,6 +105,7 @@ export function runningChatsQuitCopy(
     resumeLabel: translate("workspace:quit_resume", { count: chats.length }),
     stayLabel: translate("common:form_cancel"),
     quitLabel: translate("workspace:quit_action"),
+    finishInBackgroundLabel: translate("workspace:quit_finishInBackground"),
   };
 }
 

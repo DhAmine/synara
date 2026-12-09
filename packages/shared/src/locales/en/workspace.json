@@ -1022,6 +1022,7 @@
   "quit_resume_one": "Resume chat automatically",
   "quit_resume_other": "Resume chats automatically",
   "quit_action": "Quit",
+  "quit_finishInBackground": "Finish in background",
   "saveFailed": "Save failed",
   "hideTerminal": "Hide terminal",
   "openFileNamed": "Open {{file}}",

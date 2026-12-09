@@ -65,7 +65,7 @@ describe("running chats quit guard", () => {
         send,
         isRendererAvailable: () => false,
       }),
-    ).resolves.toBe(true);
+    ).resolves.toBe("quit");
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -82,7 +82,7 @@ describe("running chats quit guard", () => {
     expect(guard.hasPendingAsk()).toBe(true);
     expect(guard.hasAllowedQuit()).toBe(false);
     guard.receiveResponse({ requestId: "q1", phase: "decision", allow: true });
-    await expect(decision).resolves.toBe(true);
+    await expect(decision).resolves.toBe("quit");
     expect(guard.hasAllowedQuit()).toBe(true);
   });
 
@@ -94,7 +94,7 @@ describe("running chats quit guard", () => {
     });
     guard.receiveResponse({ requestId: "q1", phase: "ready", runningCount: 2 });
     guard.receiveResponse({ requestId: "q1", phase: "decision", allow: false });
-    await expect(first).resolves.toBe(false);
+    await expect(first).resolves.toBe("stay");
     expect(guard.hasAllowedQuit()).toBe(false);
 
     const second = guard.askRenderer({
@@ -102,7 +102,7 @@ describe("running chats quit guard", () => {
       isRendererAvailable: () => true,
     });
     guard.receiveResponse({ requestId: "q1", phase: "decision", allow: true });
-    await expect(second).resolves.toBe(true);
+    await expect(second).resolves.toBe("quit");
   });
 
   it("coalesces overlapping quit asks onto one renderer request", async () => {
@@ -119,8 +119,8 @@ describe("running chats quit guard", () => {
 
     expect(send).toHaveBeenCalledOnce();
     guard.receiveResponse({ requestId: "q1", phase: "decision", allow: false });
-    await expect(first).resolves.toBe(false);
-    await expect(second).resolves.toBe(false);
+    await expect(first).resolves.toBe("stay");
+    await expect(second).resolves.toBe("stay");
   });
 
   it("fails open if the renderer never acknowledges the request", async () => {
@@ -133,7 +133,7 @@ describe("running chats quit guard", () => {
     });
 
     await vi.advanceTimersByTimeAsync(50);
-    await expect(decision).resolves.toBe(true);
+    await expect(decision).resolves.toBe("quit");
   });
 
   it("does not time out after the renderer says chats are running", async () => {
@@ -148,7 +148,7 @@ describe("running chats quit guard", () => {
 
     await vi.advanceTimersByTimeAsync(200);
     guard.receiveResponse({ requestId: "q1", phase: "decision", allow: false });
-    await expect(decision).resolves.toBe(false);
+    await expect(decision).resolves.toBe("stay");
   });
 
   it("allows a pending ask when the renderer dies mid-confirmation, without latching", async () => {
@@ -164,7 +164,7 @@ describe("running chats quit guard", () => {
     // proceed, but no user said yes, so the allowed latch must not set.
     guard.allowPending();
 
-    await expect(first).resolves.toBe(true);
+    await expect(first).resolves.toBe("quit");
     expect(guard.hasPendingAsk()).toBe(false);
     expect(guard.hasAllowedQuit()).toBe(false);
 
@@ -172,7 +172,7 @@ describe("running chats quit guard", () => {
     const second = guard.askRenderer({ send, isRendererAvailable: () => true });
     expect(send).toHaveBeenCalledWith({ requestId: "q2", presentation: "in-app" });
     guard.receiveResponse({ requestId: "q2", phase: "decision", allow: true });
-    await expect(second).resolves.toBe(true);
+    await expect(second).resolves.toBe("quit");
   });
 
   it("cancels a pending decision when the renderer is replaced and can prompt again", async () => {
@@ -186,12 +186,12 @@ describe("running chats quit guard", () => {
 
     guard.cancelPending();
 
-    await expect(first).resolves.toBe(false);
+    await expect(first).resolves.toBe("stay");
     const send = vi.fn();
     const second = guard.askRenderer({ send, isRendererAvailable: () => true });
     expect(send).toHaveBeenCalledWith({ requestId: "q2", presentation: "in-app" });
     guard.receiveResponse({ requestId: "q2", phase: "decision", allow: true });
-    await expect(second).resolves.toBe(true);
+    await expect(second).resolves.toBe("quit");
   });
 
   it("shows the native sheet after the renderer reports running chats", async () => {
@@ -211,7 +211,7 @@ describe("running chats quit guard", () => {
       chats: [{ id: "a", title: "Fix the tray" }],
     });
 
-    await expect(decision).resolves.toBe(false);
+    await expect(decision).resolves.toBe("stay");
     expect(presentNativeConfirmation).toHaveBeenCalledWith([{ id: "a", title: "Fix the tray" }]);
     expect(guard.hasAllowedQuit()).toBe(false);
   });
@@ -234,6 +234,44 @@ describe("running chats quit guard", () => {
       chats: [{ id: "a", title: "Fix the tray" }],
     });
 
-    await expect(decision).resolves.toBe(true);
+    await expect(decision).resolves.toBe("quit");
+  });
+  it("a decision with finishInBackground resolves background and does not latch allowed quit", async () => {
+    const guard = makeRunningChatsQuitGuard(() => "q1");
+    const decision = guard.askRenderer({ send: vi.fn(), isRendererAvailable: () => true });
+    guard.receiveResponse({
+      requestId: "q1",
+      phase: "ready",
+      runningCount: 1,
+      chats: [{ id: "t", title: "T" }],
+    });
+    guard.receiveResponse({
+      requestId: "q1",
+      phase: "decision",
+      allow: false,
+      finishInBackground: true,
+    });
+    await expect(decision).resolves.toBe("background");
+    expect(guard.hasAllowedQuit()).toBe(false);
+    expect(guard.hasPendingAsk()).toBe(false);
+  });
+
+  it("parse keeps finishInBackground only when true", () => {
+    expect(
+      parseQuitConfirmationResponse({
+        requestId: "q1",
+        phase: "decision",
+        allow: true,
+        finishInBackground: true,
+      }),
+    ).toEqual({ requestId: "q1", phase: "decision", allow: false, finishInBackground: true });
+    expect(
+      parseQuitConfirmationResponse({
+        requestId: "q1",
+        phase: "decision",
+        allow: true,
+        finishInBackground: "yes",
+      }),
+    ).toEqual({ requestId: "q1", phase: "decision", allow: true });
   });
 });

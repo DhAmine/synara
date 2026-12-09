@@ -77,3 +77,54 @@ it("requires confirmation for an idle quit, supports Escape, and asks again afte
     await screen.unmount();
   }
 });
+
+it("finishes running chats in the background and reports work to the desktop", async () => {
+  let request: ((payload: DesktopQuitConfirmationRequest) => void) | undefined;
+  const reply = vi.fn();
+  const reportBackgroundWork = vi.fn();
+  window.desktopBridge = {
+    onQuitConfirmationRequest: (listener) => {
+      request = listener;
+      return () => {
+        request = undefined;
+      };
+    },
+    replyQuitConfirmation: reply,
+    reportBackgroundWork,
+  } as Pick<
+    DesktopBridge,
+    "onQuitConfirmationRequest" | "replyQuitConfirmation" | "reportBackgroundWork"
+  > as DesktopBridge;
+  useStore.setState({
+    sidebarThreadSummaryById: {},
+    threadSessionById: { t1: { status: "running" } },
+    threadShellById: { t1: { title: "Long task" } },
+  } as never);
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { enabled: false, retry: false } },
+  });
+  const screen = await render(
+    <QueryClientProvider client={queryClient}>
+      <RunningChatsQuitCoordinator />
+    </QueryClientProvider>,
+  );
+  try {
+    expect(reportBackgroundWork).toHaveBeenLastCalledWith({
+      runningCount: 1,
+      waitingCount: 0,
+      waitingThreadIds: [],
+    });
+    request?.({ requestId: "q1", presentation: "in-app" });
+    await page.getByRole("button", { name: "Finish in background" }).click();
+    expect(reply).toHaveBeenCalledWith({
+      requestId: "q1",
+      phase: "decision",
+      allow: false,
+      finishInBackground: true,
+    });
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+  } finally {
+    await screen.unmount();
+  }
+});

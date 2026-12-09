@@ -39,6 +39,8 @@ export interface RunningChatsQuitDialogProps {
   readonly quitting?: boolean;
   readonly onStay: () => void;
   readonly onQuit: (decision: RunningChatsQuitDecision) => void;
+  /** Keep the agents running with the app hidden; offered only while chats run. */
+  readonly onFinishInBackground?: () => void;
 }
 
 const uiFont = "font-[family-name:var(--font-ui-family)]";
@@ -56,6 +58,7 @@ export function RunningChatsQuitDialog({
   quitting = false,
   onStay,
   onQuit,
+  onFinishInBackground,
 }: RunningChatsQuitDialogProps) {
   const { t } = useTranslation();
   const copy = chats != null ? runningChatsQuitCopy(chats, APP_DISPLAY_NAME, t) : null;
@@ -84,6 +87,7 @@ export function RunningChatsQuitDialog({
                 copy={copy}
                 quitting={quitting}
                 onQuit={onQuit}
+                onFinishInBackground={onFinishInBackground}
               />
             ) : null}
           </AlertDialogPrimitive.Popup>
@@ -99,11 +103,13 @@ function RunningChatsQuitDialogContent({
   copy,
   quitting,
   onQuit,
+  onFinishInBackground,
 }: {
   readonly chats: ReadonlyArray<RunningChatQuitSummary>;
   readonly copy: RunningChatsQuitCopy;
   readonly quitting: boolean;
   readonly onQuit: (decision: RunningChatsQuitDecision) => void;
+  readonly onFinishInBackground: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
 
@@ -167,6 +173,17 @@ function RunningChatsQuitDialogContent({
             {copy.stayLabel}
             <span className={KEY_HINT_CLASS}>{t("common:esc")}</span>
           </AlertDialogClose>
+          {chats.length > 0 && onFinishInBackground ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className={uiFont}
+              disabled={quitting}
+              onClick={onFinishInBackground}
+            >
+              {copy.finishInBackgroundLabel}
+            </Button>
+          ) : null}
           <Button
             autoFocus={chats.length > 0}
             variant="default"

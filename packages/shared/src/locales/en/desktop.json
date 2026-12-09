@@ -122,5 +122,15 @@
   "automaticUpdatesAreNotAvailableBecauseNoUpdateFeed": "Automatic updates are not available because no update feed is configured.",
   "automaticUpdatesAreOnlyAvailableInPackagedProductionBuilds": "Automatic updates are only available in packaged production builds.",
   "automaticUpdatesAreDisabledByTheSYNARADISABLEAUTO": "Automatic updates are disabled by the SYNARA_DISABLE_AUTO_UPDATE setting.",
-  "automaticUpdatesOnLinuxRequireRunningTheAppImageBuild": "Automatic updates on Linux require running the AppImage build."
+  "automaticUpdatesOnLinuxRequireRunningTheAppImageBuild": "Automatic updates on Linux require running the AppImage build.",
+  "backgroundTooltip_one": "{{appName}} — {{count}} agent working",
+  "backgroundTooltip_other": "{{appName}} — {{count}} agents working",
+  "backgroundTooltipWaiting": "{{appName}} — an agent needs your input",
+  "backgroundOpen": "Open {{appName}}",
+  "backgroundQuitNow": "Quit now…",
+  "backgroundFinishedTitle": "Your agents finished",
+  "backgroundFinishedBody": "{{appName}} has quit.",
+  "backgroundNeedsInputTitle": "An agent needs your input",
+  "backgroundNeedsInputBody": "Open {{appName}} to continue.",
+  "backgroundUpdateWaits": "Open the app to install the update. Agents are still finishing in the background."
 }

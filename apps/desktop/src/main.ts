@@ -168,6 +168,8 @@ import {
   quitConfirmationPresentationForPlatform,
   shouldPromptForRunningChatsBeforeQuit,
 } from "./runningChatsQuitGuard";
+import { makeBackgroundModeController, parseBackgroundWorkReport } from "./backgroundMode";
+import { createBackgroundTray, type BackgroundTrayHandle } from "./backgroundTray";
 import { installShutdownSignalHandlers } from "./shutdownSignals";
 import {
   hasVerifiedDesktopMigrationRestore,
@@ -568,6 +570,68 @@ let updaterWindowToRestore: BrowserWindow | null = null;
 const updateInstallPreparation = makeUpdateInstallPreparationCoordinator();
 const deferredDesktopQuitIntent = makeDeferredDesktopQuitIntentCoordinator();
 const runningChatsQuitGuard = makeRunningChatsQuitGuard();
+let backgroundTray: BackgroundTrayHandle | null = null;
+// "Finish in background": the app hides while agents work and quits when they are done.
+const backgroundMode = makeBackgroundModeController({
+  hideApp: () => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.hide();
+    }
+    if (process.platform === "darwin") app.dock?.hide();
+  },
+  showApp: () => {
+    if (process.platform === "darwin") void app.dock?.show();
+    const window = mainWindow;
+    if (!window || window.isDestroyed()) return;
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+  },
+  setTray: (counts) => {
+    if (counts === null) {
+      backgroundTray?.destroy();
+      backgroundTray = null;
+      return;
+    }
+    backgroundTray ??= createBackgroundTray({
+      iconPath: resolveResourcePath("synara.png") ?? resolveIconPath("png"),
+      labels: {
+        tooltip: ({ runningCount, waitingCount }) =>
+          runningCount === 0 && waitingCount > 0
+            ? t("desktop:backgroundTooltipWaiting", { appName: APP_DISPLAY_NAME })
+            : t("desktop:backgroundTooltip", { appName: APP_DISPLAY_NAME, count: runningCount }),
+        open: t("desktop:backgroundOpen", { appName: APP_DISPLAY_NAME }),
+        quitNow: t("desktop:backgroundQuitNow"),
+      },
+      onOpen: () => backgroundMode.exit(),
+      onQuitNow: () => {
+        backgroundMode.exit();
+        void confirmRunningChatsThenQuit("before-quit");
+      },
+    });
+    backgroundTray.update(counts);
+  },
+  notifyFinished: () => {
+    showDesktopNotification({
+      title: t("desktop:backgroundFinishedTitle"),
+      body: t("desktop:backgroundFinishedBody", { appName: APP_DISPLAY_NAME }),
+    });
+  },
+  notifyNeedsInput: (threadId) => {
+    showDesktopNotification({
+      title: t("desktop:backgroundNeedsInputTitle"),
+      body: t("desktop:backgroundNeedsInputBody", { appName: APP_DISPLAY_NAME }),
+      threadId,
+    });
+  },
+  // Goes through shutdownDesktopRuntime, which sets isQuitting before app.quit(), so
+  // before-quit's confirmRunningChatsThenQuit returns early and never shows the window.
+  quit: () => requestGracefulAppQuit("background-work-finished"),
+  setTimer: (ms, fn) => {
+    const timer = setTimeout(fn, ms);
+    return () => clearTimeout(timer);
+  },
+});
 let nativeQuitConfirmationPromise: Promise<boolean> | null = null;
 let desktopShutdownPromise: Promise<void> | null = null;
 let desktopStartupBlockedForDatabaseRestore = false;
@@ -1218,6 +1282,7 @@ function isMacUpdateShuttingDown(): boolean {
 }
 
 function getUpdaterInstallBlockedReason(): string | null {
+  if (backgroundMode.isActive()) return t("desktop:backgroundUpdateWaits");
   return macUpdateInstallHandoff?.blockedReason ?? null;
 }
 
@@ -2438,7 +2503,9 @@ function clearUnreadNotificationBadge(): void {
 // Reuse the existing desktop window when the app is launched again so users
 // don't end up with multiple packaged instances racing the same local state.
 function focusMainWindow(options: { stealAppFocus?: boolean } = {}): void {
-  if (isMacUpdateShuttingDown()) return;
+  if (isMacUpdateShuttingDown() || isQuitting) return;
+  // Any request to show the app (notification, second launch) ends background mode.
+  backgroundMode.exit();
   if (!mainWindow || mainWindow.isDestroyed()) {
     mainWindow = null;
     return;
@@ -5427,8 +5494,10 @@ async function confirmRunningChatsThenQuit(reason: string): Promise<void> {
     if (await nativeQuitConfirmationPromise) requestGracefulAppQuit(reason);
     return;
   }
+  // A quit asked while hidden (logout, tray) shows the dialog, so background mode ends first.
+  backgroundMode.exit();
   const presentation = quitConfirmationPresentationForPlatform();
-  const allowed = await runningChatsQuitGuard.askRenderer({
+  const outcome = await runningChatsQuitGuard.askRenderer({
     send: (request) => {
       if (!isMainRendererAvailable() || !window) {
         throw new Error("Renderer unavailable.");
@@ -5443,7 +5512,12 @@ async function confirmRunningChatsThenQuit(reason: string): Promise<void> {
     isRendererAvailable: isMainRendererAvailable,
     presentation,
   });
-  if (!allowed) {
+  if (outcome === "background") {
+    writeDesktopLogHeader(`${reason} finishing chats in the background`);
+    backgroundMode.enter();
+    return;
+  }
+  if (outcome === "stay") {
     writeDesktopLogHeader(`${reason} stayed because chats are still running`);
     return;
   }
@@ -5599,6 +5673,12 @@ function registerIpcHandlers(waitForBrowserSessionReady?: () => Promise<void>): 
   ipcMain.removeAllListeners(IPC.quitConfirmationResponse);
   ipcMain.on(IPC.quitConfirmationResponse, (_event, payload: unknown) => {
     runningChatsQuitGuard.receiveResponse(payload);
+  });
+
+  ipcMain.removeAllListeners(IPC.backgroundWorkReport);
+  ipcMain.on(IPC.backgroundWorkReport, (_event, payload: unknown) => {
+    const report = parseBackgroundWorkReport(payload);
+    if (report) backgroundMode.onReport(report);
   });
 
   ipcMain.removeHandler(IPC.setMenuShortcuts);
@@ -6411,6 +6491,12 @@ function createWindow(): BrowserWindow {
     );
   }
   window.on("close", (event) => {
+    // Background mode keeps the hidden window (and its renderer's reports) alive.
+    if (backgroundMode.isActive() && !desktopShutdownComplete && !isQuitting) {
+      event.preventDefault();
+      window.hide();
+      return;
+    }
     try {
       writeDesktopWindowState(DESKTOP_WINDOW_STATE_PATH, {
         version: 1,
@@ -6485,6 +6571,8 @@ function attachRendererCrashRecovery(window: BrowserWindow): void {
   };
 
   window.webContents.on("render-process-gone", (_event, details) => {
+    // A hidden renderer can no longer report what is running: never quit blind.
+    backgroundMode.onRendererGone();
     const description = `reason=${details.reason} exitCode=${details.exitCode}`;
     writeDesktopLogHeader(`renderer process gone ${description}`);
     safeConsoleError(`[desktop] renderer process gone (${description})`);
@@ -7071,6 +7159,8 @@ if (hasSingleInstanceLock) {
         if (desktopStartupBlockedForDatabaseRestore || isQuitting) {
           return;
         }
+        // Relaunching the app from the Dock or Finder ends background mode.
+        backgroundMode.exit();
         handleDesktopAppForegrounded();
         if (BrowserWindow.getAllWindows().length === 0) {
           if (!isDevelopment) {
